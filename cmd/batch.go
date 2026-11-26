@@ -214,7 +214,7 @@ func batchRun(configPath, tasksPath string, forceBranch, fresh bool, benchmark s
 				}
 				// Check if this label's branch is already linked to the issue.
 				if !forceBranch {
-					existing, err := github.ListLinkedBranches(t.IssueNum, effectiveCfg.IssueRepo)
+					existing, err := github.ListLinkedBranches(t.IssueNum, effectiveCfg.IssueRepo, effectiveCfg.BranchRepo)
 					if err != nil {
 						return "", fmt.Errorf("task %s label %s: list branches: %w", t.Handle, label, err)
 					}
@@ -263,7 +263,7 @@ func batchRun(configPath, tasksPath string, forceBranch, fresh bool, benchmark s
 			clilog.Printf(os.Stderr, "No-issue task %q — branch: %s\n", t.Handle, branch)
 		} else {
 			if !forceBranch {
-				existing, err := github.ListLinkedBranches(t.IssueNum, effectiveCfg.IssueRepo)
+				existing, err := github.ListLinkedBranches(t.IssueNum, effectiveCfg.IssueRepo, effectiveCfg.BranchRepo)
 				if err != nil {
 					return fmt.Errorf("task %s: list branches: %w", t.Handle, err)
 				}

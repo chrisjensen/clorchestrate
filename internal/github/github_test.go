@@ -43,6 +43,39 @@ func TestParseBranchFromOutput(t *testing.T) {
 	}
 }
 
+func TestListLinkedBranches_FiltersByBranchRepo(t *testing.T) {
+	origRun := runFunc
+	t.Cleanup(func() { runFunc = origRun })
+	runFunc = func(name string, args ...string) ([]byte, error) {
+		return []byte("11338-text-area-zai\thttps://github.com/org/extractor/tree/11338-text-area-zai\n" +
+			"feature/11338-compare\thttps://github.com/org/pdf-compare/tree/feature/11338-compare\n"), nil
+	}
+
+	got, err := ListLinkedBranches("11338", "org/issues", "org/pdf-compare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "feature/11338-compare" {
+		t.Errorf("got %v, want [feature/11338-compare]", got)
+	}
+}
+
+func TestListLinkedBranches_NoMatchingRepo(t *testing.T) {
+	origRun := runFunc
+	t.Cleanup(func() { runFunc = origRun })
+	runFunc = func(name string, args ...string) ([]byte, error) {
+		return []byte("11338-text-area-zai\thttps://github.com/org/extractor/tree/11338-text-area-zai\n"), nil
+	}
+
+	got, err := ListLinkedBranches("11338", "org/issues", "org/pdf-compare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("got %v, want none", got)
+	}
+}
+
 func TestFormatBranchName(t *testing.T) {
 	got := FormatBranchName("feature/{issue}-{handle}", "42", "my-task")
 	if got != "feature/42-my-task" {

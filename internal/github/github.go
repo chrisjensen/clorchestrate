@@ -67,23 +67,56 @@ func FormatBranchName(format, issue, handle string) string {
 	return s
 }
 
-// ListLinkedBranches returns branch names already linked to the given issue.
-func ListLinkedBranches(issueNum, issueRepo string) ([]string, error) {
+// ListLinkedBranches returns branch names already linked to the given issue
+// that live in branchRepo. An issue can have development branches in several
+// repos (one per package working on it), and those branches often share a
+// name, so branches from other repos must not be matched — they don't exist
+// in the repo this run will check out from. branchRepo may be "" to return
+// every linked branch regardless of repo.
+func ListLinkedBranches(issueNum, issueRepo, branchRepo string) ([]string, error) {
 	out, err := runFunc("gh", "issue", "develop", issueNum, "--repo", issueRepo, "--list")
 	if err != nil {
 		return nil, fmt.Errorf("gh issue develop --list: %w: %s", err, string(out))
 	}
 	var branches []string
 	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
+		b, repo, ok := ParseLinkedBranchLine(line)
+		if !ok {
 			continue
 		}
-		if b, ok := ParseBranchFromOutput(line); ok {
-			branches = append(branches, b)
+		if branchRepo != "" && !strings.EqualFold(repo, branchRepo) {
+			continue
 		}
+		branches = append(branches, b)
 	}
 	return branches, nil
+}
+
+// ParseLinkedBranchLine parses one line of `gh issue develop --list` output,
+// which is "<branch>\t<url>" where the url is
+// https://github.com/<owner>/<repo>/tree/<branch>.
+func ParseLinkedBranchLine(line string) (branch, repo string, ok bool) {
+	fields := strings.Split(strings.TrimSpace(line), "\t")
+	if len(fields) < 2 {
+		return "", "", false
+	}
+	branch = strings.TrimSpace(fields[0])
+	url := strings.TrimSpace(fields[1])
+	if branch == "" {
+		return "", "", false
+	}
+	// Repo is the two path segments between the host and /tree/.
+	treeIdx := strings.Index(url, "/tree/")
+	if treeIdx < 0 {
+		return "", "", false
+	}
+	path := strings.Trim(url[:treeIdx], "/")
+	segments := strings.Split(path, "/")
+	if len(segments) < 2 {
+		return "", "", false
+	}
+	repo = segments[len(segments)-2] + "/" + segments[len(segments)-1]
+	return branch, repo, true
 }
 
 // IsIssueClosed returns true when the issue's state is not OPEN.
