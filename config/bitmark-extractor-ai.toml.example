@@ -16,6 +16,12 @@ branch_name_format = ""
 # Command to run in the new worktree after node_modules copy. Empty = skip.
 post_setup_cmd = "npm run build"
 
+# Dirs (relative to the repo root) whose .env is copied into a new worktree, for
+# monorepos that keep .env inside a package. The repo root's own .env is always
+# copied. Omit for the default ["api"]; use [] to copy only the root .env.
+# Subtrees are never scanned — list the dirs explicitly.
+env_dirs = ["api"]
+
 # iTerm2 tab color (optional). Sets the tab's color when dispatch opens a new tab.
 # Format: "#RRGGBB". Use "none" to suppress.
 iterm_tab_color = "#f4b6cf"

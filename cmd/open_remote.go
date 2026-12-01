@@ -76,6 +76,7 @@ func buildTaskConf(cfg *config.Config, mode Mode, opts openOptions, branch, issu
 		RemoteRepo:     cfg.RemoteRepo,
 		WorktreePrefix: cfg.WorktreePrefix,
 		PostSetupCmd:   cfg.PostSetupCmd,
+		EnvDirs:        cfg.EnvDirs,
 	}
 	if opts.poolRole != "" {
 		tc.RunDir = opts.runDir

@@ -16,6 +16,45 @@ CONF="/tmp/task-${HANDLE}.conf"
 # shellcheck disable=SC1090
 source "$CONF"
 
+# Relative path to absolute dir $1 from absolute dir $2.
+relpath() {
+  local target="$1" from="${2%/}" up=""
+  [[ "$target" == "$from" ]] && { printf '.\n'; return; }
+  while [[ "$from" != "/" && "${target#"$from"/}" == "$target" ]]; do
+    from="$(dirname "$from")"
+    up="../$up"
+  done
+  if [[ "$from" == "/" ]]; then
+    printf '%s\n' "$target" # no common ancestor below / — fall back to absolute
+  else
+    printf '%s\n' "${up}${target#"$from"/}"
+  fi
+}
+
+# Worktrees share the main worktree's beads database via a .beads/redirect file
+# holding the path to the main worktree's .beads, relative to the worktree's own
+# .beads dir — the format `bd worktree create` writes. bd's .beads/.gitignore
+# ignores `redirect`, so it stays untracked even when .beads is committed (the
+# case where plain `git worktree add` gives the worktree its own database).
+link_beads_redirect() {
+  [[ -d "$REPO_ROOT/.beads" ]] || return 0
+  local beads_dir="$WORKTREE_DIR/.beads"
+  [[ -f "$beads_dir/redirect" ]] && return 0
+  mkdir -p "$beads_dir"
+  relpath "$REPO_ROOT/.beads" "$(realpath "$beads_dir")" > "$beads_dir/redirect"
+  log "Wrote .beads/redirect -> $(cat "$beads_dir/redirect")"
+}
+
+# Copy .env from the repo root ($1 = "") or a subdir relative to it, keeping the
+# same relative path in the worktree.
+copy_env() {
+  local rel="${1:+$1/}.env"
+  [[ -f "$REPO_ROOT/$rel" ]] || return 0
+  mkdir -p "$(dirname "$WORKTREE_DIR/$rel")"
+  cp "$REPO_ROOT/$rel" "$WORKTREE_DIR/$rel"
+  log "Copied $rel"
+}
+
 # Pool mode (multi-session benchmark run): RUN_DIR is a plain directory holding
 # task.md, the coordination sentinels, and one worktree subdir per worker label.
 # When set, prepare_run_dir creates it and stages task.md from /tmp/task-<h>.md.
@@ -80,6 +119,7 @@ if [[ -d "$WORKTREE_DIR" ]]; then
   else
     log "  serena: not found"
   fi
+  link_beads_redirect
   start_background_setup
   exit 0
 fi
@@ -147,6 +187,8 @@ until create_worktree; do
   attempt=$((attempt + 1))
 done
 
+link_beads_redirect
+
 # awk's `exit` would close the pipe as soon as it finds the first match,
 # which can SIGPIPE `git worktree list` (exit 141 under `set -o pipefail`)
 # once there's enough output that git is still writing when awk quits. Let
@@ -187,7 +229,15 @@ for doc_file in CLAUDE.md AGENTS.md; do
   fi
 done
 
-[[ -f "$REPO_ROOT/.env" ]] && cp "$REPO_ROOT/.env" "$WORKTREE_DIR/.env" && log "Copied .env"
+# .env lives in the repo root and, in monorepos, inside a package dir (./api).
+# ENV_DIRS is a space-separated list of dirs relative to the repo root, set from
+# the config's `env_dirs`. We never scan subtrees for .env files. `${VAR-default}`
+# rather than `:-` so an explicitly empty ENV_DIRS disables the subdir copy.
+read -ra env_dirs <<< "${ENV_DIRS-api}"
+copy_env ""
+for env_dir in ${env_dirs[@]+"${env_dirs[@]}"}; do
+  copy_env "$env_dir"
+done
 
 mkdir -p "$WORKTREE_DIR/resources/input"
 [[ -d "$RESOURCES/config" ]] && ln -s "$RESOURCES/config" "$WORKTREE_DIR/resources/config"
