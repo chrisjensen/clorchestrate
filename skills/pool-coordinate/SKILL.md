@@ -27,7 +27,8 @@ No manifest — drive everything off the subdir list. N-agnostic.
    worth flagging (any requirement `PLAN.hybrid.md` leaves uncovered, conflicting
    approaches, risks, things dropped from a worker's plan). Only once the user approves, release the workers:
    `pool-signal.sh merged .`.
-4. **Wait for all implementations:** `pool-signal.sh wait . impl`.
+4. **Wait for all implementations:**
+   `pool-signal.sh wait . impl --newer-than plan.merged`.
    Each `impl` signal means that worker has committed its implementation and run
    `/quality-all` — review the committed branch as-is. Treat `/quality-all` as the
    worker's claim (CI re-runs the gates), not a substitute for reading the code.
@@ -36,6 +37,13 @@ Both waits already block until their sentinels exist — once backgrounded, don'
 them with `sleep` or repeated checks (a standalone `sleep` is blocked by the harness
 anyway); the session resumes when the backgrounded command completes. To check interim
 progress, read the backgrounded task's own output instead.
+
+**Revision rounds.** Sentinels persist, so a plain re-wait returns at once. To send a
+plan or implementation back to workers, write the feedback to a file in the run dir
+first, then wait with `pool-signal.sh wait . plan --newer-than <feedback-file>` (or
+`impl`) — only signals re-emitted after the feedback count. Once a revised plan is
+approved, re-run `pool-signal.sh merged .`; that bumps `plan.merged` and releases the
+workers' re-wait.
 
 **Reading plans in full.** Tool output may reach you compressed by the headroom
 proxy, marked like `[120 items compressed to 94 (from 3 source lines). Retrieve

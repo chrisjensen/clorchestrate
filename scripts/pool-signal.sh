@@ -14,9 +14,13 @@
 # Usage:
 #   pool-signal.sh emit <coord_dir> <label> <stage>  # impl needs a commit since plan.merged
 #   pool-signal.sh merged <coord_dir>
-#   pool-signal.sh wait <coord_dir> <stage>          # block until ALL labels done
-#   pool-signal.sh wait-one <coord_dir> <signal>     # block until one sentinel exists
+#   pool-signal.sh wait <coord_dir> <stage> [--newer-than <file>]       # block until ALL labels done
+#   pool-signal.sh wait-one <coord_dir> <signal> [--newer-than <file>]  # block until one sentinel exists
 #   pool-signal.sh durations <coord_dir> <label>     # print {"planDurationSeconds":N,"implDurationSeconds":N}
+#
+# --newer-than <file> re-waits: a sentinel only counts once its mtime is newer than
+# <file>, so a re-emitted signal (plan revision, impl fix) can be waited on even though
+# the sentinel already exists from an earlier round.
 #
 # Blocks via inotifywait when available (install inotify-tools); falls back to
 # polling. Fails loud on bad args or an empty run dir.
@@ -57,28 +61,46 @@ cmd_emit() {
   local coord="${1:-}" label="${2:-}" stage="${3:-}"
   [ -n "$coord" ] && [ -n "$label" ] && [ -n "$stage" ] || die "usage: emit <coord_dir> <label> <stage>"
   [ "$stage" != impl ] || require_commit_since_merged "$coord" "$coord/$label"
-  : > "$coord/$label.$stage.done"
+  touch "$coord/$label.$stage.done"
   echo "pool-signal: emitted $label.$stage.done"
 }
 
 cmd_merged() {
   local coord="${1:-}"
   [ -n "$coord" ] || die "usage: merged <coord_dir>"
-  : > "$coord/plan.merged"
+  touch "$coord/plan.merged"
   echo "pool-signal: emitted plan.merged"
 }
 
-# Block until every file in $@ exists. Check-first, then wait for a create event in
+# Parse the optional trailing `--newer-than <file>` into $newer_than (empty when absent).
+# The reference must exist — a missing one fails loud rather than degrading to "exists".
+parse_newer_than() {
+  newer_than=
+  [ "$#" -eq 0 ] && return 0
+  [ "$1" = --newer-than ] && [ -n "${2:-}" ] && [ "$#" -eq 2 ] || die "unexpected args: $* (expected --newer-than <file>)"
+  [ -e "$2" ] || die "missing --newer-than reference $2"
+  newer_than="$2"
+}
+
+# Block until every file in $@ exists (and, with a reference <newer>, is newer than
+# it — bash -nt compares at sub-second precision). Check-first, then wait for a create event in
 # <coord_dir> (or a short timeout) and re-check — the timeout closes the race where a
 # file appears between the check and arming the watch. The watch is non-recursive, so
 # churn inside the worktree subdirs never wakes it.
 wait_for() {
-  local coord="$1"; shift
+  local coord="$1" newer="$2"; shift 2
   local -a targets=("$@")
-  all_present() { local f; for f in "${targets[@]}"; do [ -f "$f" ] || return 1; done; return 0; }
+  all_present() {
+    local f
+    for f in "${targets[@]}"; do
+      [ -f "$f" ] || return 1
+      [ -z "$newer" ] || [ "$f" -nt "$newer" ] || return 1
+    done
+    return 0
+  }
   while ! all_present; do
     if have inotifywait; then
-      inotifywait -q -t 5 -e create,moved_to,close_write "$coord" >/dev/null 2>&1 || true
+      inotifywait -q -t 5 -e create,moved_to,close_write,attrib "$coord" >/dev/null 2>&1 || true
     else
       sleep 1
     fi
@@ -87,7 +109,9 @@ wait_for() {
 
 cmd_wait() {
   local coord="${1:-}" stage="${2:-}"
-  [ -n "$coord" ] && [ -n "$stage" ] || die "usage: wait <coord_dir> <stage>"
+  [ -n "$coord" ] && [ -n "$stage" ] || die "usage: wait <coord_dir> <stage> [--newer-than <file>]"
+  shift 2
+  local newer_than; parse_newer_than "$@"
   # Read labels eagerly so a labels_of error (die in a subshell) is not swallowed by
   # the here-string below, which would leave targets empty and let the wait succeed
   # vacuously.
@@ -96,7 +120,7 @@ cmd_wait() {
   local label
   while IFS= read -r label; do [ -n "$label" ] && targets+=("$coord/$label.$stage.done"); done <<< "$labels"
   [ "${#targets[@]}" -gt 0 ] || die "no worker subdirs in $coord"
-  wait_for "$coord" "${targets[@]}"
+  wait_for "$coord" "$newer_than" "${targets[@]}"
   echo "pool-signal: all '$stage' signals present"
 }
 
@@ -113,9 +137,11 @@ check_is_signal() {
 
 cmd_wait_one() {
   local coord="${1:-}" signal="${2:-}"
-  [ -n "$coord" ] && [ -n "$signal" ] || die "usage: wait-one <coord_dir> <signal>"
+  [ -n "$coord" ] && [ -n "$signal" ] || die "usage: wait-one <coord_dir> <signal> [--newer-than <file>]"
+  shift 2
   check_is_signal "$signal"
-  wait_for "$coord" "$coord/$signal"
+  local newer_than; parse_newer_than "$@"
+  wait_for "$coord" "$newer_than" "$coord/$signal"
   echo "pool-signal: '$signal' present"
 }
 

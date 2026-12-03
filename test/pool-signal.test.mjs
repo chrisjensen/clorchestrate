@@ -1,6 +1,7 @@
 // Unit tests for scripts/pool-signal.sh: `wait` blocks until every label signals (and
 // fails loud on an empty run dir), `wait-one` rejects non-signal files, `emit impl`
-// requires a commit since plan.merged, and `durations` reads sentinel mtimes. (Uses
+// requires a commit since plan.merged, `--newer-than` re-waits on a re-emitted
+// sentinel, and `durations` reads sentinel mtimes. (Uses
 // the poll fallback when inotifywait is absent.)
 
 import { test, describe } from 'node:test';
@@ -113,6 +114,37 @@ describe('pool-signal.sh', () => {
       commitAt(mergedAt + 10, 'implementation');
       const emitted = sh('emit', dir, 'claude', 'impl');
       assert.equal(emitted.status, 0, emitted.stderr);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('wait-one --newer-than ignores a stale sentinel until it is re-emitted', async () => {
+    const dir = coordWithWorkers(['claude']);
+    try {
+      const staleAt = Math.floor(Date.now() / 1000) - 100;
+      writeFileSync(join(dir, 'plan.merged'), '');
+      utimesSync(join(dir, 'plan.merged'), staleAt, staleAt);
+      writeFileSync(join(dir, 'claude.plan.done'), '');
+
+      const waiter = spawn(BIN, ['wait-one', dir, 'plan.merged', '--newer-than', join(dir, 'claude.plan.done')]);
+      const exited = new Promise((res) => waiter.on('exit', (code) => res(code)));
+      await delay(300);
+      assert.equal(waiter.exitCode, null, 'a sentinel older than the reference should not count');
+
+      sh('merged', dir);
+      assert.equal(await exited, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('--newer-than fails loud when the reference is missing', () => {
+    const dir = coordWithWorkers(['claude']);
+    try {
+      const r = sh('wait', dir, 'plan', '--newer-than', join(dir, 'nope'));
+      assert.equal(r.status, 2);
+      assert.match(r.stderr, /missing --newer-than reference/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

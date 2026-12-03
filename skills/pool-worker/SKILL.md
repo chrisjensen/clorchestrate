@@ -27,10 +27,13 @@ it, on your own branch). Coordinate through files in the run dir; `pool-signal.s
    ```
 2. Wait (backgrounded, via `run_in_background`) for the reviewed plan:
    ```
-   pool-signal.sh wait-one <run> plan.merged
+   pool-signal.sh wait-one <run> plan.merged --newer-than <run>/<label>.plan.done
    ```
    The session resumes on its own when the backgrounded command completes — end your
-   turn; don't poll with `sleep`, `Monitor` or repeated checks.
+   turn; don't poll with `sleep`, `Monitor` or repeated checks. `--newer-than` makes
+   the wait count only a `plan.merged` issued after your latest plan, so if you are
+   asked to revise the plan, update `PLAN.md`, re-emit `plan` and run the same wait
+   again.
 3. Implement `<run>/PLAN.hybrid.md` (the reviewed plan, not your own), in order:
    1. Rebase onto the current base: `git fetch origin && git rebase origin/<base>`.
    2. Implement, then tick off every `PLAN.hybrid.md` item as done, or skipped with
