@@ -14,6 +14,7 @@ func TestRender_Mode1(t *testing.T) {
 		PostSetupCmd:    "npm run build",
 		PlanningContext: "context here",
 		ExtraContext:    "extra notes",
+		EnvDirs:         []string{"api", "web"},
 	})
 	mustContain(t, got, "ISSUE=123")
 	mustContain(t, got, "BRANCH=feature/123-test")
@@ -22,6 +23,7 @@ func TestRender_Mode1(t *testing.T) {
 	mustContain(t, got, "POST_SETUP_CMD='npm run build'")
 	mustContain(t, got, "PLANNING_CONTEXT='context here'")
 	mustContain(t, got, "EXTRA_CONTEXT='extra notes'")
+	mustContain(t, got, "ENV_DIRS='api web'")
 }
 
 func TestRender_Mode2(t *testing.T) {
@@ -34,7 +36,8 @@ func TestRender_Mode2(t *testing.T) {
 	mustContain(t, got, "REMOTE_REPO=~/src/repo")
 	mustContain(t, got, "POST_SETUP_CMD='npm run build'")
 
-	for _, forbidden := range []string{"ISSUE=", "ISSUE_REPO=", "PLANNING_CONTEXT=", "EXTRA_CONTEXT="} {
+	// Unset EnvDirs must not render ENV_DIRS — the script's own default applies.
+	for _, forbidden := range []string{"ISSUE=", "ISSUE_REPO=", "PLANNING_CONTEXT=", "EXTRA_CONTEXT=", "ENV_DIRS="} {
 		if strings.Contains(got, forbidden) {
 			t.Errorf("Mode 2 output should not contain %q:\n%s", forbidden, got)
 		}

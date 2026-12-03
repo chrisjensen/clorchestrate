@@ -14,6 +14,10 @@ type TaskConf struct {
 	PostSetupCmd    string
 	PlanningContext string
 	ExtraContext    string
+	// EnvDirs are dirs relative to the repo root whose .env the checkout script
+	// copies into the worktree. Nil leaves the script's own default in place; an
+	// empty (non-nil) slice renders ENV_DIRS='' and disables the subdir copy.
+	EnvDirs []string
 	// Pool mode: when RunDir is set the checkout script creates the run dir,
 	// places the worktree at WorktreeDir (a child of RunDir) rather than the
 	// derived sibling path, and copies /tmp/task-<handle>.md to <RunDir>/task.md.
@@ -46,6 +50,9 @@ func Render(c TaskConf) string {
 	}
 	if c.WorktreeDir != "" {
 		fmt.Fprintf(&b, "WORKTREE_DIR=%s\n", c.WorktreeDir)
+	}
+	if c.EnvDirs != nil {
+		fmt.Fprintf(&b, "ENV_DIRS=%s\n", ShellQuote(strings.Join(c.EnvDirs, " ")))
 	}
 	fmt.Fprintf(&b, "POST_SETUP_CMD=%s\n", ShellQuote(c.PostSetupCmd))
 	if c.Issue != "" {

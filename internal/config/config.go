@@ -131,6 +131,10 @@ type Package struct {
 	ITermTabColor      string `toml:"iterm_tab_color"`      // color for claude/work sessions on this package
 	PackageRunnerColor string `toml:"package_runner_color"` // color for the start_cmd runner session
 	PlanningContext    string `toml:"planning_context"`
+	// EnvDirs lists dirs, relative to the repo root, whose .env the checkout
+	// script copies into a new worktree (in addition to the root's own .env).
+	// Unset falls back to the script's default; `env_dirs = []` disables it.
+	EnvDirs []string `toml:"env_dirs"`
 }
 
 type Config struct {
@@ -145,6 +149,7 @@ type Config struct {
 	ITermTabColor    string    `toml:"iterm_tab_color"`
 	PlanningContext  string    `toml:"planning_context"`
 	DispatchMode     string    `toml:"dispatch_mode"`
+	EnvDirs          []string  `toml:"env_dirs"`
 	ID               string    `toml:"id"`
 	Name             string    `toml:"name"`
 	Packages         []Package `toml:"package"`
@@ -216,6 +221,7 @@ func (c *Config) ResolvePackage(name string) (*Config, error) {
 			resolved.PostSetupCmd = ""
 			resolved.ITermTabColor = ""
 			resolved.PlanningContext = ""
+			resolved.EnvDirs = nil
 			if pkg.RemoteRepo != "" {
 				resolved.RemoteRepo = pkg.RemoteRepo
 			}
@@ -239,6 +245,10 @@ func (c *Config) ResolvePackage(name string) (*Config, error) {
 			}
 			if pkg.PlanningContext != "" {
 				resolved.PlanningContext = pkg.PlanningContext
+			}
+			// != nil, not len() > 0: `env_dirs = []` is a deliberate opt-out.
+			if pkg.EnvDirs != nil {
+				resolved.EnvDirs = pkg.EnvDirs
 			}
 			return &resolved, nil
 		}
