@@ -80,6 +80,8 @@ is its own unit of work. Steps 1–3 still apply, with these changes:
   | status (`done`, or `skipped: <reason>`). The coordinator reads it.
 - Emit `impl` once, when every bead is done or skipped. Your worktree ends on the
   last bead's branch, which is what `emit impl` checks.
+- Continue working until all beads are complete. No check points. No stopping for
+  status updates. Continue until done.
 
 Working notes:
 
