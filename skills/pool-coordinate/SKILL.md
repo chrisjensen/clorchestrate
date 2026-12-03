@@ -72,3 +72,36 @@ gaps "from intent", without having retrieved the original first.
 6. **Evaluate.** Once promoted, invoke `/pool-evaluate <base> <selected-label>`
    (`<selected-label>` is the winning worker from step 5) to record per-model
    performance.
+
+## Multi-bead runs
+
+If the task is an epic, names multiple beads, or has multiple child issues, workers
+follow the "Multi-bead runs" section of `/pool-worker`: one `PLAN.md` section per
+bead, one branch per bead (`<label>/<bead-id>`, each stacked on the previous), and a
+`<label>/BEADS.md` listing each bead's branch, SHA and status. The steps above still
+apply, with these changes — use subagents per bead throughout to preserve context:
+
+- **Step 2 (merge):** one subagent per bead, in bead order, comparing the workers'
+  sections for that bead against its requirements (`bd show <id>`) and the decisions
+  already taken in earlier beads' merged sections. Write `PLAN.hybrid.md` with one
+  section per bead. Step 3's summary goes bead by bead.
+- **Step 5 (review):** one review subagent per bead, in bead order (one at a time),
+  applying 5a–c and the scoring order to each worker's per-bead diff
+  (`git -C <label> diff <parent-branch>..<label>/<bead-id>`, parent = that worker's
+  previous bead branch or `origin/<base>`). Each returns a winner with `file:line`
+  evidence, fold-ins, and the beads skipped per worker.
+- **Assemble the stack.** If bead N's winner is a different worker than bead N−1's,
+  move the winning commits onto the chosen N−1 branch
+  (`git rebase --onto <chosen N−1> <winner's own N−1 branch> <winner N branch>`) and
+  re-run its checks. If the move needs a non-trivial conflict fix, prefer the other
+  worker's bead N, provided it also passes. The result is one linear stack on
+  `<base>`; name the final branches per repo convention
+  (`feature/<bead-id>-<slug>` or `fix/<bead-id>-<slug>`).
+- Write `WINNERS.md` in the run dir: one row per bead — bead id | winner label |
+  final branch | parent branch | reason (`skipped` when no worker completed it).
+- **Approval + promote:** present the bead → winner table with evidence and skipped
+  beads. Open nothing and close no beads before approval. On approval, open one PR
+  per bead with `/pr`, each based on the previous bead's final branch (bead 1 on
+  `<base>`). Don't use `/feature-merge` — it fast-forwards a single branch into main.
+- **Step 6:** invoke `/pool-evaluate <base>` with no selected-label; it reads
+  `WINNERS.md`.

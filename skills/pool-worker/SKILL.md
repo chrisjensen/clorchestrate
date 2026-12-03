@@ -50,9 +50,38 @@ it, on your own branch). Coordinate through files in the run dir; `pool-signal.s
    The coordinator compares implementations as they stand at the signal. `emit impl`
    refuses if your branch has no commit since `plan.merged`.
 
+## Multi-bead runs
+
+If the task is an epic, names multiple beads, or has multiple child issues, each bead
+is its own unit of work. Steps 1–3 still apply, with these changes:
+
+- **Bead order**: the order the task gives; otherwise dependency order from
+  `bd show <epic>` / `bd dep tree <epic>` (an epic's children are its beads).
+- **Plan every bead before implementing any.** Run one planning subagent per bead,
+  one at a time (never in parallel), giving each the bead's `bd show <id>` output, the
+  task, and the sections already written for earlier beads so dependencies line up.
+  `PLAN.md` has one section per bead, each with its requirements checklist, verified
+  assumptions, the files it touches, its tests, and open questions. Emit `plan` once.
+- **Implement `PLAN.hybrid.md` bead by bead, in order, without pausing for approval
+  between beads.** Run one implementation subagent per bead, one at a time. Each:
+  1. Creates branch `<label>/<bead-id>` in your worktree (`git switch -c`) from the
+     previous bead's branch — bead 1 from `origin/<base>` after `git fetch`.
+  2. Runs steps 3.2–3.5 for that bead, appending its evidence to `VERIFY.md` under a
+     `## <bead-id>` heading.
+  3. Reports back the branch, head SHA and a pass/fail summary.
+
+  Don't start the next bead until the current one reports green. If a bead is
+  blocked, write the reason in `VERIFY.md`, skip it and every bead that depends on
+  it, and continue with the rest.
+- Keep `BEADS.md` in the worktree root: one row per bead — bead id | branch | head SHA
+  | status (`done`, or `skipped: <reason>`). The coordinator reads it.
+- Emit `impl` once, when every bead is done or skipped. Your worktree ends on the
+  last bead's branch, which is what `emit impl` checks.
+
 Working notes:
 
-- `PLAN.md`, `VERIFY.md` and `commit.sh` are run artifacts — never commit them. Write
+- `PLAN.md`, `VERIFY.md`, `BEADS.md` and `commit.sh` are run artifacts — never commit
+  them. Write
   them with the Write tool, not a shell heredoc.
 - If `PLAN.hybrid.md` (or any tool output) arrives with a marker like
   `[N items compressed to M … Retrieve more: hash=<hash>]`, it was compressed by the

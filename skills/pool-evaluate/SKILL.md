@@ -1,13 +1,14 @@
 ---
 name: pool-evaluate
-description: Record per-model plan/implementation performance from a finished pool run to the configured Google Sheet. Invoked as `/pool-evaluate <base> <selected-label>`.
+description: Record per-model plan/implementation performance from a finished pool run to the configured Google Sheet. Invoked as `/pool-evaluate <base> [<selected-label>]`.
 ---
 
 The run dir is your CWD; `pool-signal.sh` and `pool-sheet-append.mjs` are on `PATH`
 (both installed to `~/.local/bin` by clorchestrate's `install.sh`). The **workers are the
 subdirectories of the run dir** — each is a worktree named for its label. `<base>` is
 the PR target branch used to diff each worker; `<selected-label>` is the worker whose
-implementation was promoted (`selected: true`, all others `false`).
+implementation was promoted (`selected: true`, all others `false`) — omitted for
+multi-bead runs, where `WINNERS.md` names a winner per bead.
 
 Run this after `/pool-coordinate` has already merged plans, released workers, and
 promoted the winning implementation — it needs each worker's `PLAN.md` and diff, which
@@ -47,5 +48,20 @@ For each label:
    ```
    `pool-sheet-append.mjs` calls the Google Sheets API, so run it outside the
    sandbox from the start.
+
+## Multi-bead runs
+
+When the run dir has a `WINNERS.md` (written by `/pool-coordinate` for an epic or
+multi-bead task), the winner can differ per bead, so record **one row per bead per
+label** instead of one per label. Apply steps 1–5 per bead, with these changes:
+
+- Features come from that bead's section of `<label>/PLAN.md` and the label's per-bead
+  diff, `git -C <label> diff <parent>..<label>/<bead-id>` (branches and parents from
+  `<label>/BEADS.md`). The `%` union is computed per bead, across labels.
+- `run` = `<run-dir-basename>/<bead-id>`.
+- `selected` = true only when `<label>` is that bead's winner in `WINNERS.md`.
+- A label that skipped the bead gets empty features, `0` percentages and
+  `correct: false`.
+- Omit both duration fields — sentinels are per run, not per bead.
 
 The worktrees and run dir are the spawn layer's to clean up.
