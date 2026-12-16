@@ -28,13 +28,17 @@ func NewBatchCmd() *cobra.Command {
 Runs 'gh issue develop' per task and opens one iTerm2 tab per task with a
 pre-configured Claude session.
 
-Task file format:
+Task file format. The issue reference and the field lines below are only read
+from the header block — the lines directly under the heading, before any
+description text — and each must sit on a line of its own. Once a line of prose
+is seen, the rest of the section is freeform context, so URLs or '#NNN' inside a
+description are never mistaken for the task's issue.
 
   ## <handle>                    Section heading. The handle names the
                                  branch/session for this task. Required.
 
-  #NNN | org/repo#NNN | URL      Issue reference. One per section,
-                                 anywhere in the body. Required — sections
+  #NNN | org/repo#NNN | URL      Issue reference. One per section, on its own
+                                 line in the header block. Required — sections
                                  with no issue ref are skipped with a
                                  warning.
 

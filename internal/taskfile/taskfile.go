@@ -76,28 +76,40 @@ func Parse(path string) ([]Task, error) {
 	return tasks, nil
 }
 
+// buildTask reads the issue reference and field lines (base:/package:/command:)
+// only from the section's header block — the run of lines directly under the
+// heading, up to the first line of prose. Everything from that line on is
+// freeform context, so a URL or a "#45" mentioned in a description can never be
+// mistaken for the task's issue reference.
 func buildTask(handle, body string) Task {
-	issueNum := ExtractIssueNum(body)
-
-	var base, pkg string
+	var issueNum, base, pkg string
 	var commands []string
 	var contextLines []string
+	inHeader := true
 	for _, line := range strings.Split(body, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if m := baseRE.FindStringSubmatch(trimmed); m != nil {
-			base = strings.TrimSpace(m[1])
-			continue
-		}
-		if m := packageRE.FindStringSubmatch(trimmed); m != nil {
-			pkg = m[1]
-			continue
-		}
-		if m := commandRE.FindStringSubmatch(trimmed); m != nil {
-			commands = SplitCSV(m[1])
-			continue
-		}
-		if issueOnlyLineRE.MatchString(trimmed) {
-			continue
+		if inHeader {
+			if m := baseRE.FindStringSubmatch(trimmed); m != nil {
+				base = strings.TrimSpace(m[1])
+				continue
+			}
+			if m := packageRE.FindStringSubmatch(trimmed); m != nil {
+				pkg = m[1]
+				continue
+			}
+			if m := commandRE.FindStringSubmatch(trimmed); m != nil {
+				commands = SplitCSV(m[1])
+				continue
+			}
+			if issueOnlyLineRE.MatchString(trimmed) {
+				if issueNum == "" {
+					issueNum = ExtractIssueNum(trimmed)
+				}
+				continue
+			}
+			if trimmed != "" {
+				inHeader = false
+			}
 		}
 		contextLines = append(contextLines, line)
 	}

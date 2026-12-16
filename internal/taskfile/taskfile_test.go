@@ -221,6 +221,57 @@ Some context.
 	}
 }
 
+func TestParse_IgnoresIssueRefsInDescription(t *testing.T) {
+	path := writeTemp(t, `## handle
+https://github.com/org/repo/issues/12
+package: api
+
+See https://github.com/org/repo/issues/99 and org/repo#98 for background.
+Also #45 is related.
+`)
+	tasks, err := Parse(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("got %d tasks, want 1", len(tasks))
+	}
+	if tasks[0].IssueNum != "12" {
+		t.Errorf("IssueNum = %q, want %q", tasks[0].IssueNum, "12")
+	}
+	if tasks[0].Package != "api" {
+		t.Errorf("Package = %q, want %q", tasks[0].Package, "api")
+	}
+	if !strings.Contains(tasks[0].ExtraContext, "issues/99") ||
+		!strings.Contains(tasks[0].ExtraContext, "Also #45 is related.") {
+		t.Errorf("ExtraContext = %q", tasks[0].ExtraContext)
+	}
+}
+
+func TestParse_NoHeaderIssueRef(t *testing.T) {
+	path := writeTemp(t, `## handle
+Fix the thing described at https://github.com/org/repo/issues/77.
+command: npm test
+`)
+	tasks, err := Parse(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("got %d tasks, want 1", len(tasks))
+	}
+	if tasks[0].IssueNum != "" {
+		t.Errorf("IssueNum = %q, want empty", tasks[0].IssueNum)
+	}
+	if tasks[0].Commands != nil {
+		t.Errorf("Commands = %#v, want nil", tasks[0].Commands)
+	}
+	if !strings.Contains(tasks[0].ExtraContext, "issues/77") ||
+		!strings.Contains(tasks[0].ExtraContext, "command: npm test") {
+		t.Errorf("ExtraContext = %q", tasks[0].ExtraContext)
+	}
+}
+
 func TestNormalizeIssueArg(t *testing.T) {
 	cases := []struct {
 		in   string
