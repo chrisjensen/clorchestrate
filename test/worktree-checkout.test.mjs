@@ -52,10 +52,11 @@ describe('worktree-checkout.sh beads redirect', () => {
 
     const redirect = join(worktree, '.beads', 'redirect');
     assert.ok(existsSync(redirect), 'expected .beads/redirect in the worktree');
-    assert.equal(readFileSync(redirect, 'utf8').trim(), '../../repo/.beads');
-    // The relative path must resolve to the main worktree's .beads.
+    assert.equal(readFileSync(redirect, 'utf8').trim(), '../repo/.beads');
+    // The relative path is resolved by bd against the worktree root (not the
+    // .beads dir) and must reach the main worktree's .beads.
     assert.equal(
-      resolve(join(worktree, '.beads'), readFileSync(redirect, 'utf8').trim()),
+      resolve(worktree, readFileSync(redirect, 'utf8').trim()),
       resolve(join(repo, '.beads')),
     );
     // bd's .gitignore keeps it out of git.

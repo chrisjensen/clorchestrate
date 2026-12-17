@@ -32,16 +32,17 @@ relpath() {
 }
 
 # Worktrees share the main worktree's beads database via a .beads/redirect file
-# holding the path to the main worktree's .beads, relative to the worktree's own
-# .beads dir — the format `bd worktree create` writes. bd's .beads/.gitignore
-# ignores `redirect`, so it stays untracked even when .beads is committed (the
-# case where plain `git worktree add` gives the worktree its own database).
+# holding the path to the main worktree's .beads, relative to the worktree root
+# (the directory bd resolves the redirect against — not the .beads dir itself) —
+# the format `bd worktree create` writes. bd's .beads/.gitignore ignores
+# `redirect`, so it stays untracked even when .beads is committed (the case where
+# plain `git worktree add` gives the worktree its own database).
 link_beads_redirect() {
   [[ -d "$REPO_ROOT/.beads" ]] || return 0
   local beads_dir="$WORKTREE_DIR/.beads"
   [[ -f "$beads_dir/redirect" ]] && return 0
   mkdir -p "$beads_dir"
-  relpath "$REPO_ROOT/.beads" "$(realpath "$beads_dir")" > "$beads_dir/redirect"
+  relpath "$REPO_ROOT/.beads" "$(realpath "$WORKTREE_DIR")" > "$beads_dir/redirect"
   log "Wrote .beads/redirect -> $(cat "$beads_dir/redirect")"
 }
 
