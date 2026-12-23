@@ -28,6 +28,28 @@ func TestRunKeyAndLabel(t *testing.T) {
 	}
 }
 
+// TestDirColorKey pins the cwd→color-key mapping to the key launch
+// (planSession.colorKey) and --restart (restartTarget.runKey) use, across the
+// pool child, coordinator, and legacy sibling layouts.
+func TestDirColorKey(t *testing.T) {
+	cases := []struct {
+		name   string
+		runKey string
+		cwd    string
+		want   string
+	}{
+		{"pkg_task_42_zai", "pkg_task_42", "/repo/myrepo-feature/zai", "myrepo-feature"},
+		{"pkg_task_42_coordinator", "pkg_task_42", "/repo/myrepo-feature", "myrepo-feature"},
+		{"pkg_task_42_zai", "pkg_task_42", "/repo/myrepo-feature-zai", "myrepo-feature"},
+		{"pkg_task_42_zai", "pkg_task_42", "", ""},
+	}
+	for _, c := range cases {
+		if got := dirColorKey(c.name, c.runKey, c.cwd); got != c.want {
+			t.Errorf("dirColorKey(%q, %q, %q) = %q, want %q", c.name, c.runKey, c.cwd, got, c.want)
+		}
+	}
+}
+
 // TestMergeLegacyCoordinatorGroups covers a coordinator launched before its
 // session name was fixed to include the run's issue number: it groups alone
 // under a runKey lacking the issue segment its workers have, so it must be

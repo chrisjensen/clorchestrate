@@ -66,8 +66,9 @@ func launchLabelSet(configPath, handle, baseBranch, baseRef string, cfg *config.
 
 	if pool {
 		// The coordinator has no branch of its own, but keeps baseOpts.issue
-		// (the run's shared issue number) so its runKey/tab color matches its
-		// workers'; openRun special-cases poolRole==coordinator to skip the
+		// (the run's shared issue number) so its session name shares its
+		// workers' base for reconnect grouping; openRun special-cases
+		// poolRole==coordinator to skip the
 		// branch-vs-issue argument validation that issue-without-branch would
 		// otherwise fail.
 		coordOpts := baseOpts

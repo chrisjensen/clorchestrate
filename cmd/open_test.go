@@ -40,49 +40,58 @@ func TestDetectMode(t *testing.T) {
 func TestResolveSessionTabColor(t *testing.T) {
 	t.Run("plain session matches ResolveTabColor", func(t *testing.T) {
 		cfg := &config.Config{}
-		got := resolveSessionTabColor(cfg, "myconfig.toml", "run-key", openOptions{})
+		got := resolveSessionTabColor(cfg, "myconfig.toml", "")
 		want := config.ResolveTabColor(cfg.ITermTabColor, "myconfig.toml")
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	})
 
-	t.Run("single-label benchmark sessions get distinct per-session colors", func(t *testing.T) {
+	t.Run("labeled runs get RunGroupColor keyed by task dir", func(t *testing.T) {
 		cfg := &config.Config{}
-		colorA := resolveSessionTabColor(cfg, "myconfig.toml", "task-a", openOptions{benchmarkLabel: "bench"})
-		colorB := resolveSessionTabColor(cfg, "myconfig.toml", "task-b", openOptions{benchmarkLabel: "bench"})
-		if colorA == colorB {
-			t.Errorf("expected distinct colors for different runKeys, both got %q", colorA)
-		}
-		if colorA != config.RunGroupColor("task-a") {
-			t.Errorf("got %q, want RunGroupColor(task-a) %q", colorA, config.RunGroupColor("task-a"))
+		got := resolveSessionTabColor(cfg, "myconfig.toml", "myrepo-task-a")
+		if got != config.RunGroupColor("myrepo-task-a") {
+			t.Errorf("got %q, want RunGroupColor(myrepo-task-a) %q", got, config.RunGroupColor("myrepo-task-a"))
 		}
 	})
 
-	t.Run("explicit iterm_tab_color override wins even with benchmarkLabel set", func(t *testing.T) {
+	t.Run("explicit iterm_tab_color override wins even with a colorKey", func(t *testing.T) {
 		cfg := &config.Config{ITermTabColor: "#123456"}
-		got := resolveSessionTabColor(cfg, "myconfig.toml", "task-a", openOptions{benchmarkLabel: "bench"})
+		got := resolveSessionTabColor(cfg, "myconfig.toml", "myrepo-task-a")
 		if got != "#123456" {
 			t.Errorf("got %q, want override %q", got, "#123456")
 		}
 	})
 }
 
-func TestBuildSessionName_PoolCoordinatorSharesRunKeyWithWorkers(t *testing.T) {
-	// The coordinator keeps the run's issue number (like its workers) so its
-	// runKey — and therefore its tab color — matches theirs, even though it
-	// has no branch of its own.
-	workerOpts := openOptions{issue: "42", benchmarkLabel: "claude"}
-	_, workerRunKey := buildSessionName("cfg", "myhandle", "42", workerOpts)
+// TestPlanSession_PoolColorKeyMatchesRestart pins the launch-time tab color
+// key to the key reconnect --restart recovers from the directory layout
+// (restartTarget.runKey): both must hash to the same RunGroupColor, or a pool
+// changes color between batch launch and restart. The coordinator shares its
+// workers' key even though it has no worktree of its own.
+func TestPlanSession_PoolColorKeyMatchesRestart(t *testing.T) {
+	cfg := abZaiConfig()
+	cfg.RemoteRepo = "/repo/myrepo"
+	runDir := "/repo/myrepo-feature"
 
-	coordOpts := openOptions{issue: "42", poolRole: poolRoleCoordinator}
-	coordName, coordRunKey := buildSessionName("cfg", "myhandle", "42", coordOpts)
+	worker := planSession(cfg, "cfg", "myhandle", "feature-zai", "42",
+		openOptions{issue: "42", benchmarkLabel: "zai", poolRole: poolRoleWorker, runDir: runDir})
+	coord := planSession(cfg, "cfg", "myhandle", "", "42",
+		openOptions{issue: "42", poolRole: poolRoleCoordinator, runDir: runDir})
 
-	if coordRunKey != workerRunKey {
-		t.Errorf("coordinator runKey %q != worker runKey %q — coordinator would get a different tab color", coordRunKey, workerRunKey)
+	if worker.colorKey != coord.colorKey {
+		t.Errorf("coordinator colorKey %q != worker colorKey %q — coordinator would get a different tab color", coord.colorKey, worker.colorKey)
 	}
-	if !strings.HasSuffix(coordName, "_coordinator") {
-		t.Errorf("coordinator session name %q should end with _coordinator", coordName)
+	if !strings.HasSuffix(coord.sessionName, "_coordinator") {
+		t.Errorf("coordinator session name %q should end with _coordinator", coord.sessionName)
+	}
+
+	discovered := []discoveredWorktree{
+		{dir: runDir + "/zai", taskKey: "myrepo-feature", runDir: runDir},
+	}
+	candidates := planRestartCandidates(cfg, configLabels(cfg), []string{runDir}, discovered)
+	if got := candidates[runDir+"/zai"].runKey; got != worker.colorKey {
+		t.Errorf("restart runKey %q != launch colorKey %q — pool would change color on restart", got, worker.colorKey)
 	}
 }
 
@@ -348,41 +357,43 @@ func TestPlanSession(t *testing.T) {
 		issueNum  string
 		opts      openOptions
 		session   string
-		runKey    string
+		colorKey  string
 		slug      string
 		worktree  string
 		worktreeB string
 	}{
 		{
 			name: "bare handle", handle: "h", branch: "b",
-			session: "mycon_h", runKey: "mycon_h", slug: "h",
+			session: "mycon_h", colorKey: "", slug: "h",
 			worktree: "~/src/extractor-b", worktreeB: "extractor-b",
 		},
 		{
 			name: "pkg prefix override", handle: "h", branch: "b", opts: openOptions{pkg: "mypkg"},
-			session: "mypkg_h", runKey: "mypkg_h", slug: "h",
+			session: "mypkg_h", colorKey: "", slug: "h",
 			worktree: "~/src/extractor-b", worktreeB: "extractor-b",
 		},
 		{
 			name: "issue suffix", handle: "h", branch: "b", issueNum: "42",
-			session: "mycon_h_42", runKey: "mycon_h_42", slug: "h",
+			session: "mycon_h_42", colorKey: "", slug: "h",
 			worktree: "~/src/extractor-b", worktreeB: "extractor-b",
 		},
 		{
-			name: "benchmark label", handle: "h", branch: "b", opts: openOptions{benchmarkLabel: "fast"},
-			session: "mycon_h_fast", runKey: "mycon_h", slug: "h-fast",
-			worktree: "~/src/extractor-b", worktreeB: "extractor-b",
+			// Sibling-layout benchmark branches end in "-<label>", so the
+			// colorKey is the worktree base with that suffix stripped.
+			name: "benchmark label", handle: "h", branch: "b-fast", opts: openOptions{benchmarkLabel: "fast"},
+			session: "mycon_h_fast", colorKey: "extractor-b", slug: "h-fast",
+			worktree: "~/src/extractor-b-fast", worktreeB: "extractor-b-fast",
 		},
 		{
 			name: "pool worker", handle: "h", branch: "b",
 			opts:    openOptions{benchmarkLabel: "fast", poolRole: poolRoleWorker, runDir: "/tmp/run"},
-			session: "mycon_h_fast", runKey: "mycon_h", slug: "h-fast",
+			session: "mycon_h_fast", colorKey: "run", slug: "h-fast",
 			worktree: "/tmp/run/fast", worktreeB: "fast",
 		},
 		{
 			name: "pool coordinator", handle: "h", branch: "b",
 			opts:    openOptions{benchmarkLabel: "fast", poolRole: poolRoleCoordinator, runDir: "/tmp/run"},
-			session: "mycon_h_fast_coordinator", runKey: "mycon_h", slug: "h-fast-coordinator",
+			session: "mycon_h_fast_coordinator", colorKey: "run", slug: "h-fast-coordinator",
 			worktree: "/tmp/run", worktreeB: "run",
 		},
 	}
@@ -391,7 +402,7 @@ func TestPlanSession(t *testing.T) {
 			got := planSession(cfg, "mycon", c.handle, c.branch, c.issueNum, c.opts)
 			want := openSessionPlan{
 				sessionName:  c.session,
-				runKey:       c.runKey,
+				colorKey:     c.colorKey,
 				slug:         c.slug,
 				worktreeDir:  c.worktree,
 				worktreeBase: c.worktreeB,

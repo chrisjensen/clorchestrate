@@ -61,7 +61,7 @@ const (
 // basename) the session lives in.
 type openSessionPlan struct {
 	sessionName    string
-	runKey         string
+	colorKey       string
 	slug           string
 	worktreeDir    string
 	worktreeBase   string
@@ -69,46 +69,45 @@ type openSessionPlan struct {
 	wrotePrompt    bool   // filled in by runSessionSetup
 }
 
-// buildSessionName returns the screen session name and its runKey (used for
-// tab coloring and reconnect grouping) for a session identified by configID,
-// handle, and normalized issue number. runKey is the session name before any
-// _<label>/_coordinator suffix — reconnect.go's runKeyAndLabel recovers it
-// later by stripping that suffix back off, so a pool's workers and its
-// coordinator must derive the same runKey/base name (same configID, handle,
-// pkg, and issueNum) for their tabs to group and share a color.
-func buildSessionName(configID, handle, issueNum string, opts openOptions) (sessionName, runKey string) {
-	sessionName = configID + "_" + handle
+// buildSessionName returns the screen session name for a session identified
+// by configID, handle, and normalized issue number. A pool's workers and
+// their coordinator must derive the same base name (same configID, handle,
+// pkg, and issueNum) before the trailing _<label>/_coordinator suffix —
+// reconnect.go's runKeyAndLabel strips that suffix back off to group their
+// tabs together.
+func buildSessionName(configID, handle, issueNum string, opts openOptions) string {
+	sessionName := configID + "_" + handle
 	if opts.pkg != "" {
 		sessionName = opts.pkg + "_" + handle
 	}
 	if issueNum != "" {
 		sessionName = sessionName + "_" + issueNum
 	}
-	runKey = sessionName
 	if opts.benchmarkLabel != "" {
 		sessionName = sessionName + "_" + opts.benchmarkLabel
 	}
 	if opts.poolRole == poolRoleCoordinator {
 		sessionName = sessionName + "_coordinator"
 	}
-	return sessionName, runKey
+	return sessionName
 }
 
 // resolveSessionTabColor picks the tab color for a session: RunGroupColor
-// per-session for any labeled/benchmark run (pool or single-label), falling
-// back to the per-config ResolveTabColor for plain sessions — unless the
-// config explicitly overrides iterm_tab_color, which always wins.
-func resolveSessionTabColor(cfg *config.Config, configPath, runKey string, opts openOptions) string {
-	if cfg.ITermTabColor == "" && (opts.runDir != "" || opts.benchmarkLabel != "") {
-		return config.RunGroupColor(runKey)
+// keyed by the run's task-dir identity (plan.colorKey) for any
+// labeled/benchmark run (pool or single-label), falling back to the
+// per-config ResolveTabColor for plain sessions — unless the config
+// explicitly overrides iterm_tab_color, which always wins.
+func resolveSessionTabColor(cfg *config.Config, configPath, colorKey string) string {
+	if cfg.ITermTabColor == "" && colorKey != "" {
+		return config.RunGroupColor(colorKey)
 	}
 	return config.ResolveTabColor(cfg.ITermTabColor, configPath)
 }
 
-// planSession derives a session's identity: its screen session name, run key,
-// temp-file slug, and worktree directory.
+// planSession derives a session's identity: its screen session name, tab
+// color key, temp-file slug, and worktree directory.
 func planSession(cfg *config.Config, configID, handle, branch, issueNum string, opts openOptions) openSessionPlan {
-	sessionName, runKey := buildSessionName(configID, handle, issueNum, opts)
+	sessionName := buildSessionName(configID, handle, issueNum, opts)
 
 	// Temp setup files (task conf, prompt, task.md) are keyed by a per-session
 	// slug, not just the handle: pool/benchmark sessions share a handle but need
@@ -133,12 +132,25 @@ func planSession(cfg *config.Config, configID, handle, branch, issueNum string, 
 	case poolRoleCoordinator:
 		worktreeDir = opts.runDir
 	}
+	worktreeBase := filepath.Base(worktreeDir)
+
+	// colorKey is the run's task-dir identity — the same string reconnect
+	// --restart recovers as a worktree's taskKey — so a run keeps one
+	// RunGroupColor across launch, reconnect, and restart. Plain sessions
+	// have no colorKey and use the per-config color.
+	colorKey := ""
+	switch {
+	case opts.runDir != "":
+		colorKey = filepath.Base(opts.runDir)
+	case opts.benchmarkLabel != "":
+		colorKey = taskKeyOf(worktreeBase, opts.benchmarkLabel)
+	}
 	return openSessionPlan{
 		sessionName:  sessionName,
-		runKey:       runKey,
+		colorKey:     colorKey,
 		slug:         slug,
 		worktreeDir:  worktreeDir,
-		worktreeBase: filepath.Base(worktreeDir),
+		worktreeBase: worktreeBase,
 	}
 }
 
@@ -263,8 +275,8 @@ func openRun(rawConfigPath, handle, branch string, opts openOptions) error {
 
 	// The coordinator has no branch/worktree of its own; run it as a worktree-style
 	// session whose working directory is the run dir. It keeps the run's issue
-	// number (for a consistent runKey/tab color with its workers below) even
-	// though it has no branch, so it must skip detectMode's argument
+	// number (so its session name shares its workers' base for reconnect
+	// grouping) even though it has no branch, so it must skip detectMode's argument
 	// validation, which would otherwise reject issue-without-branch.
 	var mode Mode
 	if opts.poolRole == poolRoleCoordinator {
@@ -309,7 +321,7 @@ func launchSession(cfg *config.Config, configPath, handle string, opts openOptio
 	forcePlan := opts.poolRole == ""
 	followup := buildFollowupCmd(mode, plan.slug, plan.worktreeDir, plan.existingSessID, opts.noClaude, plan.wrotePrompt, forcePlan, claudeCmd)
 
-	tabColor := resolveSessionTabColor(cfg, configPath, plan.runKey, opts)
+	tabColor := resolveSessionTabColor(cfg, configPath, plan.colorKey)
 	if opts.openTab {
 		// The tab's AppleScript types followup in after the screen session is
 		// up, so screen itself only needs to cd when there's no followup to

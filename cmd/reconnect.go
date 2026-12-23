@@ -29,6 +29,8 @@ type plannedTab struct {
 	sess     screenSession
 	tabColor string
 	runKey   string
+	grouped  bool // session name carried a _<label>/_coordinator suffix
+	explicit bool // matched config/package sets iterm_tab_color explicitly
 }
 
 func NewReconnectCmd() *cobra.Command {
@@ -109,6 +111,10 @@ func reconnectRun(args []string, force bool) error {
 			fmt.Fprintf(os.Stderr, "warning: could not list sessions on %s: %v\n", server, err)
 			continue
 		}
+		// Best-effort session→cwd map, used to key run-group colors by the
+		// run's task dir (the same key launch and --restart use). A missing
+		// entry falls back to the session-name runKey.
+		cwds := sessionCwdMap(server)
 
 		for _, e := range serverEntries {
 			configID, err := config.ConfigID(e.path)
@@ -120,10 +126,12 @@ func reconnectRun(args []string, force bool) error {
 			type matcher struct {
 				prefix   string
 				tabColor string
+				explicit bool
 			}
 			cfgColor := config.ResolveTabColor(e.cfg.ITermTabColor, e.path)
+			cfgExplicit := e.cfg.ITermTabColor != ""
 			matchers := []matcher{
-				{prefix: configID + "_", tabColor: cfgColor},
+				{prefix: configID + "_", tabColor: cfgColor, explicit: cfgExplicit},
 			}
 			// Also match sessions created by --restart, which are named after
 			// the worktree dir basename (<worktreePrefix>-<branch>).
@@ -135,21 +143,22 @@ func reconnectRun(args []string, force bool) error {
 					if wtPrefix == "" {
 						wtPrefix = repo[lastSlash+1:]
 					}
-					matchers = append(matchers, matcher{prefix: wtPrefix + "-", tabColor: cfgColor})
+					matchers = append(matchers, matcher{prefix: wtPrefix + "-", tabColor: cfgColor, explicit: cfgExplicit})
 				}
 			}
 			for _, pkg := range e.cfg.Packages {
 				if pkg.Name == "" {
 					continue
 				}
-				pkgColor := pkg.ITermTabColor
-				if pkgColor == "" {
-					pkgColor = e.cfg.ITermTabColor
-				}
-				resolvedPkgColor := config.ResolveTabColor(pkgColor, e.path)
+				// No fallback to the global iterm_tab_color: ResolvePackage
+				// deliberately clears it at launch, so falling back here would
+				// paint reconnected tabs a color launch never used.
+				resolvedPkgColor := config.ResolveTabColor(pkg.ITermTabColor, e.path)
+				pkgExplicit := pkg.ITermTabColor != ""
 				matchers = append(matchers, matcher{
 					prefix:   pkg.Name + "_",
 					tabColor: resolvedPkgColor,
+					explicit: pkgExplicit,
 				})
 				// --restart sessions for packages with their own repo
 				if pkg.RemoteRepo != "" {
@@ -159,7 +168,7 @@ func reconnectRun(args []string, force bool) error {
 						if wtPrefix == "" {
 							wtPrefix = repo[lastSlash+1:]
 						}
-						matchers = append(matchers, matcher{prefix: wtPrefix + "-", tabColor: resolvedPkgColor})
+						matchers = append(matchers, matcher{prefix: wtPrefix + "-", tabColor: resolvedPkgColor, explicit: pkgExplicit})
 					}
 				}
 			}
@@ -187,12 +196,15 @@ func reconnectRun(args []string, force bool) error {
 					fmt.Fprintf(os.Stderr, "skipping %s (%s) — pass --force to reattach\n", sess.name, sess.state)
 					continue
 				}
-				runKey, _ := runKeyAndLabel(sess.name, labels)
-				planned = append(planned, plannedTab{sess: sess, tabColor: matched.tabColor, runKey: runKey})
+				runKey, grouped := runKeyAndLabel(sess.name, labels)
+				planned = append(planned, plannedTab{sess: sess, tabColor: matched.tabColor, runKey: runKey, grouped: grouped, explicit: matched.explicit})
 			}
 
 			// Group sibling sessions from the same run so their tabs share a
-			// color and open adjacently, overriding the per-config color.
+			// color and open adjacently, overriding the per-config color. The
+			// color is keyed by the run's task dir (recovered from a session's
+			// cwd) so it matches the color the run got at launch and gets from
+			// --restart; an explicit iterm_tab_color wins, as it does at launch.
 			groupOrder := make([]string, 0, len(planned))
 			groups := map[string][]int{}
 			for i, p := range planned {
@@ -204,10 +216,17 @@ func reconnectRun(args []string, force bool) error {
 			groupOrder = mergeLegacyCoordinatorGroups(planned, groups, groupOrder)
 			for _, runKey := range groupOrder {
 				idxs := groups[runKey]
-				if len(idxs) < 2 {
+				if !shouldRunGroupColor(planned, idxs) {
 					continue
 				}
-				color := config.RunGroupColor(runKey)
+				colorKey := runKey
+				for _, i := range idxs {
+					if k := dirColorKey(planned[i].sess.name, runKey, cwds[planned[i].sess.name]); k != "" {
+						colorKey = k
+						break
+					}
+				}
+				color := config.RunGroupColor(colorKey)
 				for _, i := range idxs {
 					planned[i].tabColor = color
 				}
@@ -261,6 +280,47 @@ func runKeyAndLabel(name string, labels []string) (runKey string, grouped bool) 
 		}
 	}
 	return name, false
+}
+
+// shouldRunGroupColor reports whether the sessions at idxs should get a
+// shared RunGroupColor: any session that was launched as part of a labeled
+// run (a _<label>/_coordinator suffix was stripped) qualifies, even alone —
+// matching launch, which colors every labeled session with RunGroupColor —
+// as do ≥2 sessions sharing a runKey. An explicit iterm_tab_color on the
+// matched config/package wins instead, as it does at launch.
+func shouldRunGroupColor(planned []plannedTab, idxs []int) bool {
+	grouped := len(idxs) >= 2
+	for _, i := range idxs {
+		if planned[i].explicit {
+			return false
+		}
+		if planned[i].grouped {
+			grouped = true
+		}
+	}
+	return grouped
+}
+
+// dirColorKey recovers the task-dir color key for a grouped session from its
+// cwd — the same string planSession uses as colorKey at launch and --restart
+// recovers as a worktree's taskKey: the pool run dir's basename for a worker
+// (cwd <runDir>/<label>) or coordinator (cwd is the run dir), or the dir
+// basename with its trailing "-<label>" stripped in the legacy sibling
+// layout. Returns "" when the cwd is unknown, so callers can fall back to
+// the session-name runKey.
+func dirColorKey(name, runKey, cwd string) string {
+	if cwd == "" {
+		return ""
+	}
+	base := filepath.Base(cwd)
+	if strings.HasSuffix(name, "_coordinator") {
+		return base
+	}
+	label := strings.TrimPrefix(name, runKey+"_")
+	if base == label {
+		return filepath.Base(filepath.Dir(cwd))
+	}
+	return strings.TrimSuffix(base, "-"+label)
 }
 
 // normalizeRunKey strips a trailing "_<digits>" issue-number segment from a
@@ -441,6 +501,7 @@ func reconnectRestart(args []string, pause int) error {
 		remoteRepo string
 		prefix     string
 		tabColor   string
+		explicit   bool
 		cfg        *config.Config
 	}
 
@@ -449,20 +510,20 @@ func reconnectRestart(args []string, pause int) error {
 		color := config.ResolveTabColor(e.cfg.ITermTabColor, e.path)
 		var targets []repoTarget
 		if len(e.cfg.Packages) == 0 {
-			targets = []repoTarget{{e.cfg.RemoteRepo, e.cfg.WorktreePrefix, color, e.cfg}}
+			targets = []repoTarget{{e.cfg.RemoteRepo, e.cfg.WorktreePrefix, color, e.cfg.ITermTabColor != "", e.cfg}}
 		}
 		for _, pkg := range e.cfg.Packages {
 			if pkg.RemoteRepo == "" {
 				continue
 			}
-			pkgColor := pkg.ITermTabColor
-			if pkgColor == "" {
-				pkgColor = e.cfg.ITermTabColor
-			}
+			// No fallback to the global iterm_tab_color: ResolvePackage
+			// deliberately clears it at launch, so falling back here would
+			// paint restarted tabs a color launch never used.
 			targets = append(targets, repoTarget{
 				pkg.RemoteRepo,
 				pkg.WorktreePrefix,
-				config.ResolveTabColor(pkgColor, e.path),
+				config.ResolveTabColor(pkg.ITermTabColor, e.path),
+				pkg.ITermTabColor != "",
 				e.cfg,
 			})
 		}
@@ -515,20 +576,6 @@ func reconnectRestart(args []string, pause int) error {
 
 			candidates := planRestartCandidates(t.cfg, labels, topDirs, discovered)
 
-			// Sibling restarts of the same pool run (coordinator + workers)
-			// share a runKey; give those a distinct, deterministic color
-			// (same scheme as reconnectRun's sibling grouping) instead of the
-			// config's single color, so they're visually grouped and runs
-			// are distinguishable from one another. A runKey with only one
-			// surviving candidate (its siblings already have live sessions)
-			// isn't a group, so it keeps the config's default color.
-			runKeyCounts := map[string]int{}
-			for _, target := range candidates {
-				if target.runKey != "" {
-					runKeyCounts[target.runKey]++
-				}
-			}
-
 			for _, dir := range sortedRestartDirs(candidates) {
 				if sessionDirs[dir] {
 					fmt.Fprintf(os.Stderr, "skipping %s — already open in a screen session\n", dir)
@@ -547,8 +594,13 @@ func reconnectRestart(args []string, pause int) error {
 				} else {
 					remoteCmd = fmt.Sprintf(`ssh -t %s "screen -S %s bash -c 'cd %s && exec bash -l'"`, server, target.sessionName, dir)
 				}
+				// Pool/labeled restarts share the run's RunGroupColor, keyed
+				// by the run-dir basename (the same key launch and plain
+				// reconnect use), so a restarted session matches any siblings
+				// that are still live. An explicit iterm_tab_color wins, as
+				// it does at launch.
 				tabColor := t.tabColor
-				if target.runKey != "" && runKeyCounts[target.runKey] >= 2 {
+				if target.runKey != "" && !t.explicit {
 					tabColor = config.RunGroupColor(target.runKey)
 				}
 				fmt.Fprintf(os.Stderr, "starting session %q for %s\n", target.sessionName, dir)
@@ -675,25 +727,63 @@ func sortedRestartDirs(m map[string]restartTarget) []string {
 	return keys
 }
 
+// sessionCwd is one (session name, child cwd) pair observed on a server.
+// A session appears once per child process that has a readable cwd.
+type sessionCwd struct {
+	name string
+	cwd  string
+}
+
+// listSessionCwds returns the working directories currently held by child
+// processes of all screen sessions, tagged with the owning session's name.
+// Probe failures are swallowed — callers treat a missing session as
+// "cwd unknown" and fall back gracefully.
+//
+// On Linux the cwd is read from /proc/<pid>/cwd; on macOS via lsof. The shell
+// command tries /proc first and falls back to lsof so it works on both. Each
+// child's grandchildren are probed too: on macOS screen wraps the shell in a
+// root-owned `login` process whose cwd lsof cannot read, so the first
+// readable cwd down the chain wins.
+func listSessionCwds(server string) []sessionCwd {
+	shellCmd := `screen -ls 2>/dev/null | grep -E '^[[:space:]]+[0-9]+\.' | awk '{print $1}' | while read -r entry; do` +
+		` pid=${entry%%.*}; name=${entry#*.};` +
+		` pgrep -P "$pid" 2>/dev/null | while read -r child; do` +
+		` for p in "$child" $(pgrep -P "$child" 2>/dev/null); do` +
+		` cwd=$(readlink /proc/$p/cwd 2>/dev/null ||` +
+		` lsof -a -d cwd -p "$p" -Fn 2>/dev/null | grep '^n' | sed 's/^n//');` +
+		` if [ -n "$cwd" ]; then printf '%s\t%s\n' "$name" "$cwd"; break; fi;` +
+		` done; done; done 2>/dev/null`
+	out, _ := remoteexec.RunShell(server, shellCmd).Output()
+	var pairs []sessionCwd
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		name, cwd, ok := strings.Cut(line, "\t")
+		if ok && name != "" && cwd != "" {
+			pairs = append(pairs, sessionCwd{name: name, cwd: cwd})
+		}
+	}
+	return pairs
+}
+
+// sessionCwdMap reduces listSessionCwds to one cwd per session name (first
+// child wins — a session's children share the worktree they were started in).
+func sessionCwdMap(server string) map[string]string {
+	cwds := make(map[string]string)
+	for _, sc := range listSessionCwds(server) {
+		if _, ok := cwds[sc.name]; !ok {
+			cwds[sc.name] = sc.cwd
+		}
+	}
+	return cwds
+}
+
 // listSessionDirs returns the set of working directories currently held by
 // child processes of all screen sessions. This detects sessions regardless of
 // their name, covering both sessions created by `open` (configID_handle) and
 // sessions created by --restart (dir basename).
-//
-// On Linux the cwd is read from /proc/<pid>/cwd; on macOS via lsof. The shell
-// command tries /proc first and falls back to lsof so it works on both.
 func listSessionDirs(server string) (map[string]bool, error) {
-	shellCmd := `screen -ls 2>/dev/null | grep -oE '[0-9]+\.' | tr -d '.' | while read pid; do` +
-		` pgrep -P "$pid" 2>/dev/null | while read child; do` +
-		` readlink /proc/$child/cwd 2>/dev/null ||` +
-		` lsof -a -d cwd -p $child -Fn 2>/dev/null | grep '^n' | sed 's/^n//';` +
-		` done; done 2>/dev/null`
-	out, _ := remoteexec.RunShell(server, shellCmd).Output()
 	dirs := make(map[string]bool)
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			dirs[line] = true
-		}
+	for _, sc := range listSessionCwds(server) {
+		dirs[sc.cwd] = true
 	}
 	return dirs, nil
 }
