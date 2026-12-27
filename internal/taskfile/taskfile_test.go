@@ -41,6 +41,31 @@ Some context.
 	}
 }
 
+func TestParse_PullRequestURL(t *testing.T) {
+	path := writeTemp(t, `## my-task
+https://github.com/org/repo/pull/42
+
+Some context.
+`)
+	tasks, err := Parse(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("got %d tasks, want 1", len(tasks))
+	}
+	task := tasks[0]
+	if task.PRNum != "42" || task.PRRepo != "org/repo" {
+		t.Errorf("PRNum = %q, PRRepo = %q", task.PRNum, task.PRRepo)
+	}
+	if task.IssueNum != "" {
+		t.Errorf("IssueNum = %q, want empty for a PR ref", task.IssueNum)
+	}
+	if !strings.Contains(task.ExtraContext, "Some context") {
+		t.Errorf("ExtraContext = %q", task.ExtraContext)
+	}
+}
+
 func TestParse_ShorthandIssue(t *testing.T) {
 	path := writeTemp(t, `## handle
 org/repo#456

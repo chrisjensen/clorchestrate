@@ -26,6 +26,7 @@ const (
 
 type openOptions struct {
 	issue          string
+	prNum          string // non-empty for a PR-ref batch task; see worktreeNameKey
 	extraContext   string
 	pkg            string
 	openTab        bool
@@ -83,6 +84,9 @@ func buildSessionName(configID, handle, issueNum string, opts openOptions) strin
 	if issueNum != "" {
 		sessionName = sessionName + "_" + issueNum
 	}
+	if opts.prNum != "" {
+		sessionName = sessionName + "_pr" + opts.prNum
+	}
 	if opts.benchmarkLabel != "" {
 		sessionName = sessionName + "_" + opts.benchmarkLabel
 	}
@@ -125,7 +129,7 @@ func planSession(cfg *config.Config, configID, handle, branch, issueNum string, 
 	// named after the worktree basename) and later for buildRemoteCmd. In pool
 	// mode a worker lives in <runDir>/<label> and the coordinator runs in the
 	// run dir itself (no worktree of its own).
-	worktreeDir := worktreePath(cfg.RemoteRepo, branch, cfg.WorktreePrefix)
+	worktreeDir := worktreePath(cfg.RemoteRepo, worktreeNameKey(branch, opts.prNum), cfg.WorktreePrefix)
 	switch opts.poolRole {
 	case poolRoleWorker:
 		worktreeDir = filepath.Join(opts.runDir, opts.benchmarkLabel)

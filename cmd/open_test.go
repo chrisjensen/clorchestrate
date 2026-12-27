@@ -331,12 +331,12 @@ func TestParseScreenLs(t *testing.T) {
 }
 
 func TestNewSafeName(t *testing.T) {
-	for _, s := range []string{"Foo-bar_1.2", "9802-foo", ""} {
+	for _, s := range []string{"Foo-bar_1.2", "9802-foo", "feat/x", ""} {
 		if _, err := NewSafeName("handle", s); err != nil {
 			t.Errorf("NewSafeName(%q) = %v, want nil", s, err)
 		}
 	}
-	for _, s := range []string{"has space", "a$b", "a`b", `a"b`, "feat/x", "a;b", "$(rm -rf /)", "a|b", "a&b", "a'b"} {
+	for _, s := range []string{"has space", "a$b", "a`b", `a"b`, "a;b", "$(rm -rf /)", "a|b", "a&b", "a'b"} {
 		_, err := NewSafeName("branch", s)
 		if err == nil {
 			t.Errorf("NewSafeName(%q) = nil, want error", s)
@@ -485,6 +485,25 @@ func TestSessionPromptFile_BenchmarkDoneMarker(t *testing.T) {
 			t.Errorf("prompt file missing %q:\n%s", want, content)
 		}
 	}
+}
+
+func TestMatchSessionLine(t *testing.T) {
+	out := "\t1150910.deepseek\t(12/26/26 00:17:54)\t(Detached)\n" +
+		"\t1150920.name-splitter_deep\t(12/26/26 00:17:55)\t(Detached)\n"
+
+	t.Run("does not match a substring of another session's name", func(t *testing.T) {
+		id, state := matchSessionLine(out, "deep")
+		if id != "" || state != "" {
+			t.Errorf("got id=%q state=%q, want no match (should not reuse unrelated session %q)", id, state, "deepseek")
+		}
+	})
+
+	t.Run("matches the exact session name", func(t *testing.T) {
+		id, state := matchSessionLine(out, "name-splitter_deep")
+		if id != "1150920.name-splitter_deep" || state != "Detached" {
+			t.Errorf("got id=%q state=%q, want id=%q state=%q", id, state, "1150920.name-splitter_deep", "Detached")
+		}
+	})
 }
 
 func TestBuildPrompt(t *testing.T) {

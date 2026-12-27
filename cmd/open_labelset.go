@@ -102,6 +102,19 @@ func worktreePath(remoteRepo, branch, prefix string) string {
 	return parent + "/" + prefix + "-" + sanitized
 }
 
+// worktreeNameKey returns the string used to name a session's worktree dir
+// (and, via buildSessionName, its screen session). It's normally just branch,
+// but a PR-ref task's branch is the PR's own head branch name — which usually
+// has no relation to the PR number — so prNum is prefixed on to keep the PR
+// number visible in the workdir name, mirroring how an issue-derived branch
+// (e.g. "123-fix-bug") already carries its issue number.
+func worktreeNameKey(branch, prNum string) string {
+	if prNum == "" {
+		return branch
+	}
+	return "pr-" + prNum + "-" + branch
+}
+
 // resolveBranchesConcurrently runs resolveBranch for every label in parallel,
 // preserving label order in the returned slice. Returns the first error
 // encountered (if any); order of errors across labels is not meaningful

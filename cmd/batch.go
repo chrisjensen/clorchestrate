@@ -259,6 +259,16 @@ func batchRun(configPath, tasksPath string, forceBranch, fresh bool, benchmark s
 			continue
 		}
 
+		if t.PRNum != "" {
+			if len(labels) > 0 {
+				return fmt.Errorf("task %s: --benchmark/multi-command not supported for PR-ref tasks", t.Handle)
+			}
+			if err := batchRunPRTask(configPath, t, effectiveCfg, base, fresh); err != nil {
+				return fmt.Errorf("task %s: %w", t.Handle, err)
+			}
+			continue
+		}
+
 		// Normal (non-benchmark) path.
 		var branch string
 		if t.IssueNum == "" {
@@ -335,6 +345,64 @@ func batchRun(configPath, tasksPath string, forceBranch, fresh bool, benchmark s
 		if err := openRun(configPath, t.Handle, branch, opts); err != nil {
 			return fmt.Errorf("open for %s: %w", t.Handle, err)
 		}
+	}
+	return nil
+}
+
+// batchRunPRTask launches a task whose header block named a pull request
+// rather than an issue: it fetches and opens the PR's own head branch (a
+// review/continuation of existing work) instead of creating a new branch via
+// 'gh issue develop', which has no PR equivalent.
+func batchRunPRTask(configPath string, t taskfile.Task, cfg *config.Config, base string, fresh bool) error {
+	head, err := github.ResolvePRHead(t.PRNum, t.PRRepo)
+	if err != nil {
+		return fmt.Errorf("resolve PR #%s: %w", t.PRNum, err)
+	}
+	branchRepo := cfg.BranchRepo
+	if branchRepo == "" {
+		branchRepo = t.PRRepo
+	}
+	if head.IsCrossRepository || !strings.EqualFold(head.Repo, branchRepo) {
+		return fmt.Errorf("PR #%s head branch lives in %s, not %s (forked/cross-repo PRs aren't supported)",
+			t.PRNum, head.Repo, branchRepo)
+	}
+	branch := head.Branch
+	clilog.Printf(os.Stderr, "Task %q: opening PR #%s's branch: %s\n", t.Handle, t.PRNum, branch)
+
+	worktreeDir := worktreePath(cfg.RemoteRepo, worktreeNameKey(branch, t.PRNum), cfg.WorktreePrefix)
+	ahead, err := branchAheadCount(cfg.Server, worktreeDir, base)
+	if err != nil {
+		clilog.Printf(os.Stderr, "  warning: could not check commits ahead for %s: %v — proceeding with planning session\n", branch, err)
+		ahead = 0
+	}
+	if ahead > 0 {
+		clilog.Printf(os.Stderr, "  Branch is %d commit(s) ahead of %s — opening shell in worktree (no Claude)\n", ahead, base)
+	}
+
+	var commandLabel string
+	if len(t.Commands) == 1 {
+		resolved, err := cfg.ResolveCommand(t.Commands[0])
+		if err != nil {
+			return fmt.Errorf("command %q: %w", t.Commands[0], err)
+		}
+		commandLabel = resolved.Label
+	}
+
+	extraContext := strings.TrimSpace(fmt.Sprintf(
+		"This branch is the head of PR #%s (https://github.com/%s/pull/%s). Review the existing changes and continue/update the work as needed.\n\n%s",
+		t.PRNum, t.PRRepo, t.PRNum, t.ExtraContext))
+
+	opts := openOptions{
+		prNum:        t.PRNum,
+		extraContext: extraContext,
+		pkg:          t.Package,
+		openTab:      true,
+		fresh:        fresh,
+		noClaude:     ahead > 0,
+		commandLabel: commandLabel,
+	}
+	if err := openRun(configPath, t.Handle, branch, opts); err != nil {
+		return fmt.Errorf("open for %s: %w", t.Handle, err)
 	}
 	return nil
 }

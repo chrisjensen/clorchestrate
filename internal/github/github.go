@@ -1,6 +1,7 @@
 package github
 
 import (
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -127,6 +128,75 @@ func IsIssueClosed(issueNum, issueRepo string) (bool, error) {
 	}
 	state := strings.TrimSpace(string(out))
 	return state != "OPEN", nil
+}
+
+// PRHead describes a pull request's head branch, as reported by `gh pr view`.
+type PRHead struct {
+	Branch            string // headRefName
+	Repo              string // owner/repo the head branch actually lives in
+	IsCrossRepository bool   // true when the PR is from a fork
+}
+
+// ResolvePRHead returns the head branch of pull request prNum in repo.
+func ResolvePRHead(prNum, repo string) (PRHead, error) {
+	out, err := runFunc("gh", "pr", "view", prNum,
+		"--repo", repo,
+		"--json", "headRefName,headRepositoryOwner,headRepository,isCrossRepository",
+	)
+	if err != nil {
+		return PRHead{}, fmt.Errorf("gh pr view: %w: %s", err, string(out))
+	}
+	var parsed struct {
+		HeadRefName        string `json:"headRefName"`
+		HeadRepositoryOwner struct {
+			Login string `json:"login"`
+		} `json:"headRepositoryOwner"`
+		HeadRepository struct {
+			Name string `json:"name"`
+		} `json:"headRepository"`
+		IsCrossRepository bool `json:"isCrossRepository"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return PRHead{}, fmt.Errorf("parse gh pr view output: %w: %s", err, string(out))
+	}
+	return PRHead{
+		Branch:            parsed.HeadRefName,
+		Repo:              parsed.HeadRepositoryOwner.Login + "/" + parsed.HeadRepository.Name,
+		IsCrossRepository: parsed.IsCrossRepository,
+	}, nil
+}
+
+// Issue is one issue returned by ListAssignedIssues.
+type Issue struct {
+	Number                         int    `json:"number"`
+	Title                          string `json:"title"`
+	Body                           string `json:"body"`
+	URL                            string `json:"url"`
+	State                          string `json:"state"`
+	CreatedAt                      string `json:"createdAt"`
+	ClosedByPullRequestsReferences []struct {
+		Number int `json:"number"`
+	} `json:"closedByPullRequestsReferences"`
+}
+
+// ListAssignedIssues returns open issues in issueRepo assigned to the
+// authenticated gh user.
+func ListAssignedIssues(issueRepo string) ([]Issue, error) {
+	out, err := runFunc("gh", "issue", "list",
+		"--repo", issueRepo,
+		"--assignee", "@me",
+		"--state", "open",
+		"--json", "number,title,body,url,state,createdAt,closedByPullRequestsReferences",
+		"--limit", "500",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("gh issue list: %w: %s", err, string(out))
+	}
+	var issues []Issue
+	if err := json.Unmarshal(out, &issues); err != nil {
+		return nil, fmt.Errorf("parse gh issue list output: %w: %s", err, string(out))
+	}
+	return issues, nil
 }
 
 // ParseBranchFromOutput extracts the branch name from `gh issue develop` output,

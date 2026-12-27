@@ -11,6 +11,8 @@ import (
 type Task struct {
 	Handle       string
 	IssueNum     string
+	PRNum        string
+	PRRepo       string
 	BaseBranch   string
 	Package      string
 	Commands     []string
@@ -31,10 +33,16 @@ var (
 	issueShorthandRE = regexp.MustCompile(`[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#(\d+)`)
 	issueBareRE      = regexp.MustCompile(`#(\d+)`)
 
-	// Match lines that consist solely of an issue reference, so they can be
-	// excluded from ExtraContext (the reference is already surfaced via
-	// IssueNum/IssueURL elsewhere in the prompt).
-	issueOnlyLineRE = regexp.MustCompile(`^(?:https?://github\.com/[^/\s]+/[^/\s]+/issues/\d+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+|#\d+)$`)
+	// Matches a GitHub pull request URL, capturing "owner/repo" and the PR
+	// number. Unlike issue refs, a PR ref is only ever recognized in URL form
+	// — "#NNN"/"org/repo#NNN" stay treated as issue refs, since GitHub's own
+	// numbering doesn't distinguish issues from PRs in that shorthand.
+	pullURLRE = regexp.MustCompile(`https?://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)`)
+
+	// Match lines that consist solely of an issue or PR reference, so they can
+	// be excluded from ExtraContext (the reference is already surfaced via
+	// IssueNum/IssueURL or PRNum/PRRepo elsewhere in the prompt).
+	issueOnlyLineRE = regexp.MustCompile(`^(?:https?://github\.com/[^/\s]+/[^/\s]+/issues/\d+|https?://github\.com/[^/\s]+/[^/\s]+/pull/\d+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+|#\d+)$`)
 )
 
 func Parse(path string) ([]Task, error) {
@@ -82,7 +90,7 @@ func Parse(path string) ([]Task, error) {
 // freeform context, so a URL or a "#45" mentioned in a description can never be
 // mistaken for the task's issue reference.
 func buildTask(handle, body string) Task {
-	var issueNum, base, pkg string
+	var issueNum, prNum, prRepo, base, pkg string
 	var commands []string
 	var contextLines []string
 	inHeader := true
@@ -102,8 +110,12 @@ func buildTask(handle, body string) Task {
 				continue
 			}
 			if issueOnlyLineRE.MatchString(trimmed) {
-				if issueNum == "" {
-					issueNum = ExtractIssueNum(trimmed)
+				if issueNum == "" && prNum == "" {
+					if m := pullURLRE.FindStringSubmatch(trimmed); m != nil {
+						prRepo, prNum = m[1], m[2]
+					} else {
+						issueNum = ExtractIssueNum(trimmed)
+					}
 				}
 				continue
 			}
@@ -118,6 +130,8 @@ func buildTask(handle, body string) Task {
 	return Task{
 		Handle:       handle,
 		IssueNum:     issueNum,
+		PRNum:        prNum,
+		PRRepo:       prRepo,
 		BaseBranch:   base,
 		Package:      pkg,
 		Commands:     commands,
