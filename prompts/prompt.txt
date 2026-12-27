@@ -16,3 +16,6 @@ Open {{.IssueURL}} and review:
 - Ensure the plan is consistent with the existing architecture and patterns of the codebase
 - After generating the plan, check what was missed from the plan
 - The current working directory is a git worktree, ensure all changes land in this worktree unless directly instructed otherwise
+
+## Environment
+- `node_modules` is a symlink to the main checkout's. If you need to install a new dependency, remove the symlink and run `npm install` in this worktree.
