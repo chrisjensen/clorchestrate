@@ -16,9 +16,15 @@ it, on your own branch). Coordinate through files in the run dir; `pool-signal.s
    `PLAN.md` in the worktree root. The plan must include:
    - **Requirements checklist** — every requirement from the task (and its GitHub
      issue and comments, when it names one), each mapped to the plan item covering it.
+     Flag which requirements are security/authz or negative-path — each needs a test
+     that proves it (see step 3.3).
    - **Verified assumptions** — each claim the plan depends on about existing
      behaviour (this repo, a dependency, an API), with the command or file that
      proves it. Label any you could not check as unverified.
+   - **Reuse & consumers** — before proposing a new helper, table, route or enum,
+     name the existing one it extends (or state you grepped and found none); building
+     a parallel version of something the repo already has is a defect. Name the
+     downstream consumer of every new surface the plan adds (who calls it, from where).
 
    Emit once the plan covers the requirements — list open questions in it rather than
    refining further:
@@ -36,22 +42,51 @@ it, on your own branch). Coordinate through files in the run dir; `pool-signal.s
    again.
 3. Implement `<run>/PLAN.hybrid.md` (the reviewed plan, not your own), in order:
    1. Rebase onto the current base: `git fetch origin && git rebase origin/<base>`.
-   2. Implement, then tick off every `PLAN.hybrid.md` item as done, or skipped with
-      the reason.
-   3. Verify on the real surface: run the changed path against the real artifact the
+      Record the resulting base SHA in `VERIFY.md` — never implement on a stale base.
+   2. Implement, then tick off every `PLAN.hybrid.md` item as done, skipped (with the
+      reason), or **deviated** — a departure from the plan: code you added that no
+      plan item asked for, a planned item you dropped, or a planned fix you reverted
+      to a disable (removing a still-applicable `a11y-backlog`/TODO marker counts as
+      the last). A silent deviation is a defect: record every one in `VERIFY.md` with
+      its reason.
+   3. Security self-review: if the change touches no auth, credential or permission
+      path, record "no security surface touched" in `VERIFY.md` and move on.
+      Otherwise enumerate every such path the change touches and each of its
+      fail-open cases (missing secret, absent assertion, empty or unsatisfiable
+      policy, over-broad scope) and confirm each fails closed. Every requirement
+      flagged security/authz or negative-path in step 1 must have a test that proves
+      it.
+   4. Verify on the real surface: run the changed path against the real artifact the
       task names (the linked book, document, route, …), not only unit tests. For a
-      bug, reproduce it before the fix and show it gone after. Write the commands and
-      their output to `VERIFY.md` in the worktree root; if you could not reproduce
-      or verify, say `NOT REPRODUCED` there and why.
-   4. Commit on your branch with `/source-commit` (write and run `commit.sh`).
-   5. Run `/quality-all` (as parallel subagents, not inline) and resolve what it
+      bug, reproduce it before the fix and show it gone after. Record what you ran in
+      `VERIFY.md` (see format below).
+   5. Commit on your branch with `/source-commit` (write and run `commit.sh`).
+   6. Run `/quality-all` (as parallel subagents, not inline) and resolve what it
       finds; commit those fixes the same way.
-   6. Only once `/quality-all` passes and everything is committed, signal:
+   7. Only once `/quality-all` passes and everything is committed, signal:
       ```
       pool-signal.sh emit <run> <label> impl
       ```
    The coordinator compares implementations as they stand at the signal. `emit impl`
    refuses if your branch has no commit since `plan.merged`.
+
+### VERIFY.md format
+
+The coordinator reads `VERIFY.md` to decide what it can trust (its review step 5c), so
+record what you actually ran, not what you intended to. It must contain:
+
+- **Base** — `rebased onto origin/<base> at <sha>`.
+- **Gates** — one row per gate the task or repo requires (typecheck, lint, unit, e2e,
+  Storybook/axe, contract, …): `RAN` with its result, or `NOT RUN` with the specific
+  blocker. "deps absent on the symlink" is **not** an acceptable blocker (see the
+  `node_modules` note below). Only a genuine environment limit (e.g. e2e needs a
+  browser the sandbox blocks) is an acceptable `NOT RUN`, and it must name that limit.
+  `NOT RUN` with no named blocker counts as unverified.
+- **Red-green** — for each bug fixed, the failing-before and passing-after evidence.
+  A test that passes without exercising the change is not evidence.
+- **Deviations** — every departure from the plan (added, dropped, or reverted to a
+  disable; see step 3.2), with its reason.
+- Anything you could not verify → say so and why (`NOT REPRODUCED`, with the reason).
 
 ## Multi-bead runs
 
@@ -69,8 +104,9 @@ is its own unit of work. Steps 1–3 still apply, with these changes:
   between beads.** Run one implementation subagent per bead, one at a time. Each:
   1. Creates branch `<label>/<bead-id>` in your worktree (`git switch -c`) from the
      previous bead's branch — bead 1 from `origin/<base>` after `git fetch`.
-  2. Runs steps 3.2–3.5 for that bead, appending its evidence to `VERIFY.md` under a
-     `## <bead-id>` heading.
+  2. Runs the implement → security-review → verify → commit → quality-all sub-steps
+     of step 3 for that bead, appending its evidence to `VERIFY.md` (in the format
+     above) under a `## <bead-id>` heading.
   3. Reports back the branch, head SHA and a pass/fail summary.
 
   Don't start the next bead until the current one reports green. If a bead is
@@ -94,8 +130,9 @@ Working notes:
   hash to get the original before acting on it.
 - To remove a file, `mkdir -p .trash && mv <file> .trash/` — don't `rm`.
 - `node_modules` is a symlink to the main checkout's, to save space. If it is stale
-  or broken for your task (wrong dependency version, missing `.bin`), you may replace
-  the symlink with a fresh install in your worktree; otherwise leave it.
+  or broken for your task, or a required gate can't run against it (wrong dependency
+  version, missing `.bin`), remove the symlink and run a fresh install in your
+  worktree — "deps absent" is never a reason to skip a gate; otherwise leave it.
 
 Interactive session — resolve any prompts/errors in this tab. There are no failure
 signals.
