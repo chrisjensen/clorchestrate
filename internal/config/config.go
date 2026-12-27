@@ -135,6 +135,9 @@ type Package struct {
 	// script copies into a new worktree (in addition to the root's own .env).
 	// Unset falls back to the script's default; `env_dirs = []` disables it.
 	EnvDirs []string `toml:"env_dirs"`
+	// DefaultCommands overrides the config's top-level DefaultCommands for
+	// tasks the `ready` command matches to this package.
+	DefaultCommands []string `toml:"default_commands"`
 }
 
 type Config struct {
@@ -154,6 +157,10 @@ type Config struct {
 	Name             string    `toml:"name"`
 	Packages         []Package `toml:"package"`
 	Commands         []Command `toml:"command"`
+	// DefaultCommands lists the command labels the `ready` command fills
+	// into a generated task's 'command:' line when no package match (or no
+	// package-level override) applies.
+	DefaultCommands []string `toml:"default_commands"`
 }
 
 // DefaultClaudeCmd returns the command used to launch Claude in normal
