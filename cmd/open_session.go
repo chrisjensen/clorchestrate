@@ -61,24 +61,41 @@ func resolveConfigPath(name string) (string, error) {
 // When server is "" it queries the local screen; otherwise it queries via SSH.
 // Returns "","" if none found or the command fails.
 func findExistingSession(server, sessionName string) (id, state string) {
-	grepCmd := fmt.Sprintf("screen -ls | grep -F %s | head -1", remoteexec.Quote([]string{"." + sessionName}))
+	// grep is just a cheap pre-filter (and may over-match substrings, e.g.
+	// "deep" against "deepseek"); matchSessionLine's exact-name check is what
+	// actually decides a match, so over-matching here is harmless.
+	grepCmd := fmt.Sprintf("screen -ls | grep -F %s", remoteexec.Quote([]string{"." + sessionName}))
 	out, err := remoteexec.RunShell(server, grepCmd).Output()
 	if err != nil || len(bytes.TrimSpace(out)) == 0 {
 		return "", ""
 	}
-	sessions := parseScreenLs(string(out))
-	if len(sessions) == 0 {
-		return "", ""
+	return matchSessionLine(string(out), sessionName)
+}
+
+// matchSessionLine scans lines of `screen -ls` output (or any subset of
+// them) for one whose session name exactly equals sessionName, returning its
+// "PID.name" id and state. A substring prefilter (e.g. grep -F) upstream may
+// pass through lines for unrelated sessions whose names merely contain
+// sessionName as a substring (e.g. "deep" inside "deepseek") — exact
+// comparison here is what rejects those.
+func matchSessionLine(out, sessionName string) (id, state string) {
+	for _, line := range strings.Split(out, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		sessions := parseScreenLs(trimmed)
+		if len(sessions) == 0 || sessions[0].name != sessionName {
+			continue
+		}
+		// parseScreenLs strips the PID prefix; rebuild "PID.name" for screen -r/-dr.
+		fields := strings.Fields(trimmed)
+		if len(fields) == 0 {
+			continue
+		}
+		return fields[0], sessions[0].state
 	}
-	s := sessions[0]
-	// parseScreenLs strips the PID prefix; rebuild "PID.name" for screen -r/-dr.
-	fields := strings.Fields(strings.TrimSpace(string(out)))
-	if len(fields) > 0 {
-		id = fields[0]
-	} else {
-		id = s.name
-	}
-	return id, s.state
+	return "", ""
 }
 
 // killSession terminates the named screen session, then reaps dead session
