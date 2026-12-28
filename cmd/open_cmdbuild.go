@@ -95,7 +95,11 @@ func buildRemoteCmd(cfg *config.Config, mode Mode, handle, sessionName, existing
 // noClaude — screen has already cd'd into the worktree in that case).
 // forcePlan adds --permission-mode plan for the plain (non-template) claude
 // launch; pool sessions pass false because the skill drives its own workflow.
-func buildFollowupCmd(mode Mode, handle, worktreeDir, existingSessID string, noClaude, withPrompt, forcePlan bool, claudeCmd string) string {
+// sessionName is passed as --name so the session is directly addressable via
+// Claude Code's cross-session messaging (SendMessage/ListAgents) — without it,
+// Claude Code derives a session's address from its CWD basename, which
+// collides across unrelated concurrent pool runs sharing the same label dirs.
+func buildFollowupCmd(mode Mode, handle, worktreeDir, existingSessID string, noClaude, withPrompt, forcePlan bool, claudeCmd, sessionName string) string {
 	if existingSessID != "" || noClaude {
 		return ""
 	}
@@ -105,14 +109,14 @@ func buildFollowupCmd(mode Mode, handle, worktreeDir, existingSessID string, noC
 			promptExpr := fmt.Sprintf(`"$(cat /tmp/task-%s.prompt.md)"`, handle)
 			if strings.Contains(claudeCmd, "{prompt}") {
 				expanded := strings.ReplaceAll(claudeCmd, "{prompt}", promptExpr)
-				return fmt.Sprintf("cd %s && %s", worktreeDir, expanded)
+				return fmt.Sprintf("cd %s && %s --name %s", worktreeDir, expanded, sessionName)
 			}
 			if forcePlan {
-				return fmt.Sprintf(`cd %s && %s --permission-mode plan %s`, worktreeDir, claudeCmd, promptExpr)
+				return fmt.Sprintf(`cd %s && %s --name %s --permission-mode plan %s`, worktreeDir, claudeCmd, sessionName, promptExpr)
 			}
-			return fmt.Sprintf(`cd %s && %s %s`, worktreeDir, claudeCmd, promptExpr)
+			return fmt.Sprintf(`cd %s && %s --name %s %s`, worktreeDir, claudeCmd, sessionName, promptExpr)
 		}
-		return fmt.Sprintf(`cd %s && %s`, worktreeDir, claudeCmd)
+		return fmt.Sprintf(`cd %s && %s --name %s`, worktreeDir, claudeCmd, sessionName)
 	}
 	return ""
 }

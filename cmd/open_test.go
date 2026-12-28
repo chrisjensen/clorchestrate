@@ -214,36 +214,37 @@ func TestBuildRemoteCmd_LaunchCmdWithPromptSubstitution(t *testing.T) {
 func TestBuildFollowupCmd(t *testing.T) {
 	wd := "~/src/extractor-branch-x"
 	defaultCmd := "headclaude --model opus"
-	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", false, true, true, defaultCmd); !strings.Contains(got, "cd ~/src/extractor-branch-x && headclaude --model opus --permission-mode plan \"$(cat /tmp/task-h.prompt.md)\"") {
+	sessionName := "mycon_h"
+	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", false, true, true, defaultCmd, sessionName); !strings.Contains(got, "cd ~/src/extractor-branch-x && headclaude --model opus --name mycon_h --permission-mode plan \"$(cat /tmp/task-h.prompt.md)\"") {
 		t.Errorf("ModeFullTask fresh: got %q", got)
 	}
-	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", false, false, true, defaultCmd); got != "cd ~/src/extractor-branch-x && headclaude --model opus" {
+	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", false, false, true, defaultCmd, sessionName); got != "cd ~/src/extractor-branch-x && headclaude --model opus --name mycon_h" {
 		t.Errorf("ModeWorktree no prompt: got %q", got)
 	}
-	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", false, true, true, defaultCmd); !strings.Contains(got, "cd ~/src/extractor-branch-x && headclaude --model opus --permission-mode plan \"$(cat /tmp/task-h.prompt.md)\"") {
+	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", false, true, true, defaultCmd, sessionName); !strings.Contains(got, "cd ~/src/extractor-branch-x && headclaude --model opus --name mycon_h --permission-mode plan \"$(cat /tmp/task-h.prompt.md)\"") {
 		t.Errorf("ModeWorktree with prompt: got %q", got)
 	}
 	// Pool sessions pass forcePlan=false: the skill prompt runs without plan mode.
-	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", false, true, false, defaultCmd); got != `cd ~/src/extractor-branch-x && headclaude --model opus "$(cat /tmp/task-h.prompt.md)"` {
+	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", false, true, false, defaultCmd, sessionName); got != `cd ~/src/extractor-branch-x && headclaude --model opus --name mycon_h "$(cat /tmp/task-h.prompt.md)"` {
 		t.Errorf("pool no-plan with prompt: got %q", got)
 	}
-	if got := buildFollowupCmd(ModeFullTask, "h", wd, "123.x", false, true, true, defaultCmd); got != "" {
+	if got := buildFollowupCmd(ModeFullTask, "h", wd, "123.x", false, true, true, defaultCmd, sessionName); got != "" {
 		t.Errorf("reattach should suppress followup: got %q", got)
 	}
-	if got := buildFollowupCmd(ModeHandleSession, "h", wd, "", false, false, true, defaultCmd); got != "" {
+	if got := buildFollowupCmd(ModeHandleSession, "h", wd, "", false, false, true, defaultCmd, sessionName); got != "" {
 		t.Errorf("ModeHandleSession should have no followup: got %q", got)
 	}
-	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", true, true, true, defaultCmd); got != "" {
+	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", true, true, true, defaultCmd, sessionName); got != "" {
 		t.Errorf("noClaude ModeFullTask should suppress followup: got %q", got)
 	}
-	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", true, false, true, defaultCmd); got != "" {
+	if got := buildFollowupCmd(ModeWorktree, "h", wd, "", true, false, true, defaultCmd, sessionName); got != "" {
 		t.Errorf("noClaude ModeWorktree should suppress followup: got %q", got)
 	}
 	templateCmd := "kopencode --agent plan --prompt {prompt}"
-	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", false, true, true, templateCmd); got != `cd ~/src/extractor-branch-x && kopencode --agent plan --prompt "$(cat /tmp/task-h.prompt.md)"` {
+	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", false, true, true, templateCmd, sessionName); got != `cd ~/src/extractor-branch-x && kopencode --agent plan --prompt "$(cat /tmp/task-h.prompt.md)" --name mycon_h` {
 		t.Errorf("template with prompt: got %q", got)
 	}
-	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", false, false, true, templateCmd); got != "cd ~/src/extractor-branch-x && kopencode --agent plan --prompt {prompt}" {
+	if got := buildFollowupCmd(ModeFullTask, "h", wd, "", false, false, true, templateCmd, sessionName); got != "cd ~/src/extractor-branch-x && kopencode --agent plan --prompt {prompt} --name mycon_h" {
 		t.Errorf("template no prompt: got %q", got)
 	}
 }

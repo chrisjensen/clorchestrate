@@ -323,7 +323,7 @@ func launchSession(cfg *config.Config, configPath, handle string, opts openOptio
 	// start in plan mode — the worker writes PLAN.md and later implements, both
 	// of which plan mode would block.
 	forcePlan := opts.poolRole == ""
-	followup := buildFollowupCmd(mode, plan.slug, plan.worktreeDir, plan.existingSessID, opts.noClaude, plan.wrotePrompt, forcePlan, claudeCmd)
+	followup := buildFollowupCmd(mode, plan.slug, plan.worktreeDir, plan.existingSessID, opts.noClaude, plan.wrotePrompt, forcePlan, claudeCmd, plan.sessionName)
 
 	tabColor := resolveSessionTabColor(cfg, configPath, plan.colorKey)
 	if opts.openTab {

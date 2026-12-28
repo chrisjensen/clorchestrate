@@ -608,7 +608,7 @@ func reconnectRestart(args []string, pause int) error {
 					TabColorHex: tabColor,
 					TabTitle:    target.sessionName,
 					RemoteCmd:   remoteCmd,
-					FollowupCmd: target.cmd + " --continue",
+					FollowupCmd: target.cmd + " --name " + target.sessionName + " --continue",
 					LocalMode:   server == "",
 				}); err != nil {
 					fmt.Fprintf(os.Stderr, "warning: could not open tab for %s: %v\n", dir, err)

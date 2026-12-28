@@ -13,6 +13,20 @@ skill argument (or stated in the prompt). The **requirements** are the task abov
 names one, the GitHub issue and all its comments (`gh issue view <n> --comments`).
 No manifest — drive everything off the subdir list. N-agnostic.
 
+**Cross-session messaging (optional, supplementary to the sentinel protocol below).**
+Each worker is a separate, independently-launched Claude Code session, not a subagent.
+clorchestrate launches every pool session with `-n/--name`, so it's directly
+addressable with `SendMessage` — but don't try to reconstruct that exact name string
+(it bakes in config/handle/issue details not visible from the run dir alone). Instead,
+discover a worker via `ListAgents`/`/list-agents` and match it by **working
+directory**: a worker's CWD is `<label>` (a subdirectory of your own CWD, the run dir);
+your own CWD is the run dir itself. CWD is the authoritative disambiguator — bare
+session names can collide across unrelated concurrent pool runs that happen to share a
+label (e.g. two runs both have a `claude` worker). Use messaging only for a fast
+heads-up between sessions (e.g. "my change conflicts with your approach") — it never
+replaces `pool-signal.sh` wait/emit below, which remains the sole gate for plan merge,
+release, and implementation signalling.
+
 1. **Wait for all plans** (backgrounded via `run_in_background`):
    `pool-signal.sh wait . plan`.
 2. **Merge.** First list every requirement. Read each `<label>/PLAN.md` in full
