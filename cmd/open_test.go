@@ -385,6 +385,15 @@ func TestPlanSession(t *testing.T) {
 			worktree: "~/src/extractor-b-fast", worktreeB: "extractor-b-fast",
 		},
 		{
+			// A PR-ref task's branch is the PR's own head branch name, which
+			// usually has nothing to do with the PR number — prNum keeps the
+			// PR number visible in the workdir/session name, same as an
+			// issue-derived branch already carries its issue number.
+			name: "pr suffix", handle: "h", branch: "feature-x", opts: openOptions{prNum: "99"},
+			session: "mycon_h_pr99", colorKey: "", slug: "h",
+			worktree: "~/src/extractor-pr-99-feature-x", worktreeB: "extractor-pr-99-feature-x",
+		},
+		{
 			name: "pool worker", handle: "h", branch: "b",
 			opts:    openOptions{benchmarkLabel: "fast", poolRole: poolRoleWorker, runDir: "/tmp/run"},
 			session: "mycon_h_fast", colorKey: "run", slug: "h-fast",
