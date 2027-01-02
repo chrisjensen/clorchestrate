@@ -37,6 +37,17 @@ func TestDetectMode(t *testing.T) {
 	}
 }
 
+func TestBuildSessionName_TruncatesLongHandle(t *testing.T) {
+	handle := strings.Repeat("a-very-long-issue-title-slug-", 5) // 150 chars
+	got := buildSessionName("cosmic", handle, "11697", openOptions{poolRole: poolRoleCoordinator})
+	if len(got) > maxSessionNameLen {
+		t.Fatalf("session name %q is %d chars, want <= %d", got, len(got), maxSessionNameLen)
+	}
+	if !strings.HasSuffix(got, "_11697_coordinator") {
+		t.Fatalf("session name %q lost its issue/coordinator suffix", got)
+	}
+}
+
 func TestResolveSessionTabColor(t *testing.T) {
 	t.Run("plain session matches ResolveTabColor", func(t *testing.T) {
 		cfg := &config.Config{}
@@ -428,13 +439,22 @@ func TestBuildTaskConf(t *testing.T) {
 	cfg := &config.Config{RemoteRepo: "~/src/r", WorktreePrefix: "p", PostSetupCmd: "echo hi", IssueRepo: "org/repo"}
 
 	tc := buildTaskConf(cfg, ModeWorktree, openOptions{}, "b", "", "~/src/r-b")
-	if tc.Branch != "b" || tc.Issue != "" || tc.RunDir != "" || tc.WorktreeDir != "" {
+	if tc.Branch != "b" || tc.Issue != "" || tc.RunDir != "" || tc.WorktreeDir != "~/src/r-b" {
 		t.Errorf("worktree only: got %+v", tc)
 	}
 
 	tc = buildTaskConf(cfg, ModeFullTask, openOptions{}, "b", "42", "~/src/r-b")
-	if tc.Issue != "42" || tc.IssueRepo != "org/repo" {
+	if tc.Issue != "42" || tc.IssueRepo != "org/repo" || tc.WorktreeDir != "~/src/r-b" {
 		t.Errorf("full task: got %+v", tc)
+	}
+
+	// A PR-ref task's worktree dir carries a "pr-<N>-" prefix the checkout
+	// script's own branch-derived fallback doesn't know about (see
+	// worktreeNameKey) — buildTaskConf must pass it through explicitly rather
+	// than leaving WORKTREE_DIR unset in the conf.
+	tc = buildTaskConf(cfg, ModeWorktree, openOptions{prNum: "99"}, "b", "", "~/src/r-pr-99-b")
+	if tc.WorktreeDir != "~/src/r-pr-99-b" {
+		t.Errorf("pr task: got %+v", tc)
 	}
 
 	tc = buildTaskConf(cfg, ModeWorktree, openOptions{poolRole: poolRoleWorker, runDir: "/tmp/run"}, "b", "", "/tmp/run/fast")

@@ -76,24 +76,38 @@ type openSessionPlan struct {
 // pkg, and issueNum) before the trailing _<label>/_coordinator suffix —
 // reconnect.go's runKeyAndLabel strips that suffix back off to group their
 // tabs together.
+// maxSessionNameLen keeps session names within GNU screen's -S name limit
+// (~80 chars) — a long issue title otherwise overflows it and `screen -S`
+// fails with "session name too long".
+const maxSessionNameLen = 80
+
 func buildSessionName(configID, handle, issueNum string, opts openOptions) string {
-	sessionName := configID + "_" + handle
+	prefix := configID
 	if opts.pkg != "" {
-		sessionName = opts.pkg + "_" + handle
+		prefix = opts.pkg
 	}
+	var suffix strings.Builder
 	if issueNum != "" {
-		sessionName = sessionName + "_" + issueNum
+		suffix.WriteString("_" + issueNum)
 	}
 	if opts.prNum != "" {
-		sessionName = sessionName + "_pr" + opts.prNum
+		suffix.WriteString("_pr" + opts.prNum)
 	}
 	if opts.benchmarkLabel != "" {
-		sessionName = sessionName + "_" + opts.benchmarkLabel
+		suffix.WriteString("_" + opts.benchmarkLabel)
 	}
 	if opts.poolRole == poolRoleCoordinator {
-		sessionName = sessionName + "_coordinator"
+		suffix.WriteString("_coordinator")
 	}
-	return sessionName
+
+	// Truncate the handle, not configID/pkg or the suffix, so pool
+	// workers/coordinator sharing a handle still derive the same base name.
+	budget := maxSessionNameLen - len(prefix) - 1 - suffix.Len()
+	truncatedHandle := handle
+	if budget > 0 && len(handle) > budget {
+		truncatedHandle = strings.TrimRight(handle[:budget], "-")
+	}
+	return prefix + "_" + truncatedHandle + suffix.String()
 }
 
 // resolveSessionTabColor picks the tab color for a session: RunGroupColor
