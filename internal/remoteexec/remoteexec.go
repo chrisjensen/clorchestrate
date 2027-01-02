@@ -20,7 +20,7 @@ func Run(server string, argv ...string) *exec.Cmd {
 	if server == "" {
 		return exec.Command(argv[0], argv[1:]...)
 	}
-	return exec.Command("ssh", server, Quote(argv))
+	return exec.Command("ssh", "-o", "ClearAllForwardings=yes", server, Quote(argv))
 }
 
 // RunShell executes shellFragment through a shell: locally via `sh -c`, or
@@ -31,7 +31,7 @@ func RunShell(server, shellFragment string) *exec.Cmd {
 	if server == "" {
 		return exec.Command("sh", "-c", shellFragment)
 	}
-	return exec.Command("ssh", server, shellFragment)
+	return exec.Command("ssh", "-o", "ClearAllForwardings=yes", server, shellFragment)
 }
 
 // Quote joins argv into a single shell-safe string, quoting each element.

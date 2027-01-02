@@ -19,10 +19,10 @@ func TestRun_LocalUsesArgvDirectly(t *testing.T) {
 
 func TestRun_RemoteQuotesIntoSingleArg(t *testing.T) {
 	cmd := Run("host", "echo", "a b")
-	if cmd.Path == "" || len(cmd.Args) != 3 || cmd.Args[1] != "host" {
-		t.Fatalf("Run remote Args = %v, want [ssh host ...]", cmd.Args)
+	if cmd.Path == "" || len(cmd.Args) != 5 || cmd.Args[3] != "host" {
+		t.Fatalf("Run remote Args = %v, want [ssh -o ClearAllForwardings=yes host ...]", cmd.Args)
 	}
-	if cmd.Args[2] != "'echo' 'a b'" {
-		t.Errorf("Run remote command = %q, want %q", cmd.Args[2], "'echo' 'a b'")
+	if cmd.Args[4] != "'echo' 'a b'" {
+		t.Errorf("Run remote command = %q, want %q", cmd.Args[4], "'echo' 'a b'")
 	}
 }
