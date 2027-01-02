@@ -58,7 +58,7 @@ func runSetup(server, handle string) error {
 		}
 		cmd = exec.Command(filepath.Join(home, "bin", "worktree-checkout.sh"), handle)
 	} else {
-		cmd = exec.Command("ssh", server, fmt.Sprintf("~/bin/worktree-checkout.sh %s", remoteexec.Quote([]string{handle})))
+		cmd = exec.Command("ssh", "-o", "ClearAllForwardings=yes", server, fmt.Sprintf("~/bin/worktree-checkout.sh %s", remoteexec.Quote([]string{handle})))
 	}
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -80,11 +80,18 @@ func buildTaskConf(cfg *config.Config, mode Mode, opts openOptions, branch, issu
 	}
 	if opts.poolRole != "" {
 		tc.RunDir = opts.runDir
-		if opts.poolRole == poolRoleWorker {
-			tc.WorktreeDir = worktreeDir
-		} else {
+		if opts.poolRole == poolRoleCoordinator {
 			tc.Branch = ""
 		}
+	}
+	// The coordinator has no worktree of its own (RunDir only); every other
+	// session needs WorktreeDir set explicitly — the checkout script's
+	// fallback (prefix + sanitized branch) doesn't know about a PR task's
+	// "pr-<N>-" prefix (see worktreeNameKey), so relying on it there would
+	// create the git worktree at a different path than the one the session
+	// actually `cd`s into.
+	if opts.poolRole != poolRoleCoordinator {
+		tc.WorktreeDir = worktreeDir
 	}
 	if mode == ModeFullTask {
 		tc.Issue = issueNum
