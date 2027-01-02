@@ -143,7 +143,8 @@ fi
 # that write to the shared .git/config (e.g. `git push -u`) at any time. That
 # can collide with the config writes below (git branch --track, git worktree
 # add ... origin/$BRANCH) and fail with "could not lock config file
-# .git/config: File exists". This is transient, so retry a few times.
+# .git/config: File exists". Serialize via flock instead of racing and
+# retrying blind.
 create_worktree() {
   # Drop stale worktree registrations so a worktree dir that was deleted
   # without `git worktree remove` doesn't block re-adding it here.
@@ -176,17 +177,18 @@ create_worktree() {
   fi
 }
 
-MAX_ATTEMPTS=3
-attempt=1
-until create_worktree; do
-  if [[ $attempt -ge $MAX_ATTEMPTS ]]; then
-    log_err "error: worktree setup failed after $MAX_ATTEMPTS attempts"
-    exit 1
-  fi
-  log_err "worktree setup failed (attempt $attempt/$MAX_ATTEMPTS) — retrying in 5s..."
-  sleep 5
-  attempt=$((attempt + 1))
-done
+WORKTREE_LOCK="$REPO_ROOT/.git/clorchestrate-worktree.lock"
+exec 200>"$WORKTREE_LOCK"
+if ! flock -w 60 200; then
+  log_err "error: timed out waiting for worktree lock on $REPO_ROOT"
+  exit 1
+fi
+if ! create_worktree; then
+  log "worktree creation failed, retrying once..."
+  sleep 2
+  create_worktree
+fi
+flock -u 200
 
 link_beads_redirect
 
